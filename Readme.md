@@ -3,6 +3,7 @@
 Version: 12.0.0
 Format: single self-contained HTML document, no build step, no dependencies
 Repo context: github.com/zettabyte8/Cool-power-core-Claudia-web-interface
+github.com/zettabyte8/Cool-Power-Core-Horizons-Unbound-
 
 ## 1. What this is
 
