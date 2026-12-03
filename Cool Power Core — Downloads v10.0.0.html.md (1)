@@ -1,0 +1,35 @@
+
+<header>
+  <h1>Cool Power Core <span>Downloads</span><span class="ver">v10.0.0</span></h1>
+  <p class="lede">Lifecycle build. Global and per-dot start, stop, pause, save and load, with a
+  versioned scene format and slot storage. Each file below is a single self-contained document.</p>
+</header>
+
+<main id="list"></main>
+
+<p class="sub" style="max-width:920px;margin-left:auto;margin-right:auto">Lifecycle API</p>
+<div class="card" style="max-width:920px;margin:0 auto">
+<table>
+  <tbody><tr><td>start() / stop()</td><td>Global gate. <code>stop()</code> clears running on every dot but keeps
+    them started, so a stopped dot holds its offset at full brightness.</td></tr>
+  <tr><td>pause() / resume()</td><td>Freezes and resumes the global clock without touching per-dot flags.</td></tr>
+  <tr><td>startDot(i) / stopDot(i)</td><td>Per-dot gate. Physics skips a stopped dot and zeroes its velocity.</td></tr>
+  <tr><td>saveState() / loadState(d)</td><td>Full scene, format <code>coolcore.matrix</code> v14, dots included.</td></tr>
+  <tr><td>saveDot(i) / loadDot(i, d)</td><td>One dot record: transform, material, behaviour, image.</td></tr>
+  <tr><td>saveSlot(n) / loadSlot(n)</td><td>localStorage slots under <code>coolcore.slot.</code></td></tr>
+  <tr><td>getLife() / runningCount()</td><td>Current state and how many dots are live.</td></tr>
+</tbody></table>
+<p class="meta">Events: life, start, stop, pause, resume, dotstart, dotstop, save, load, select, react, reactleave.</p>
+</div>
+
+<footer>Sources are embedded verbatim. <code>@@S@@</code> stands in for a closing script tag and is
+restored on download and on open.</footer>
+
+
+
+
+
+
+
+
+

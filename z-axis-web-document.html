@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Z-Axis Spatial Web Document</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background-color: #0b0e14;
+    color: #e6edf3;
+    font-family: system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* Navigation HUD */
+  .hud {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    right: 20px;
+    z-index: 1000;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(22, 27, 34, 0.85);
+    border: 1px solid #30363d;
+    border-radius: 10px;
+    padding: 12px 20px;
+    backdrop-filter: blur(8px);
+  }
+
+  .hud-title {
+    font-weight: 700;
+    font-size: 1rem;
+    letter-spacing: 0.5px;
+    color: #58a6ff;
+  }
+
+  .hud-controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  button {
+    background: #21262d;
+    color: #c9d1d9;
+    border: 1px solid #30363d;
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    transition: all 0.2s ease;
+  }
+
+  button:hover, button.active {
+    background: #388bfd;
+    color: #ffffff;
+    border-color: #58a6ff;
+  }
+
+  .depth-readout {
+    font-family: monospace;
+    font-size: 0.9rem;
+    color: #7ee787;
+    min-width: 110px;
+    text-align: right;
+  }
+
+  /* 3D Viewport */
+  .viewport {
+    width: 100vw;
+    height: 100vh;
+    perspective: 1000px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .world {
+    position: relative;
+    width: 720px;
+    height: 460px;
+    transform-style: preserve-3d;
+    transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Z-Axis Document Layers */
+  .z-layer {
+    position: absolute;
+    inset: 0;
+    background: rgba(22, 27, 34, 0.92);
+    border: 1px solid #30363d;
+    border-radius: 16px;
+    padding: 36px;
+    box-shadow: 0 25px 50px rgba(0, 0, 0, 0.65);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: opacity 0.4s ease, border-color 0.4s ease;
+  }
+
+  .z-layer.is-focused {
+    border-color: #58a6ff;
+  }
+
+  .layer-badge {
+    display: inline-block;
+    font-family: monospace;
+    font-size: 0.8rem;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(56, 139, 253, 0.15);
+    color: #58a6ff;
+    margin-bottom: 14px;
+    width: fit-content;
+  }
+
+  .z-layer h1, .z-layer h2 {
+    font-size: 1.8rem;
+    margin-bottom: 14px;
+    color: #ffffff;
+  }
+
+  .z-layer p {
+    font-size: 1.05rem;
+    line-height: 1.6;
+    color: #8b949e;
+  }
+
+  .layer-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1px solid #21262d;
+    padding-top: 16px;
+    font-size: 0.85rem;
+    color: #8b949e;
+  }
+
+  .hint {
+    position: fixed;
+    bottom: 20px;
+    width: 100%;
+    text-align: center;
+    font-size: 0.85rem;
+    color: #8b949e;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+  <header class="hud">
+    <div class="hud-title">Z-AXIS DOCUMENT // SPATIAL DEPTH ENGINE</div>
+    <div class="hud-controls">
+      <button data-target="0" class="active">Layer 0 (0px)</button>
+      <button data-target="1">Layer 1 (-1200px)</button>
+      <button data-target="2">Layer 2 (-2400px)</button>
+      <button data-target="3">Layer 3 (-3600px)</button>
+      <span class="depth-readout" id="depthReadout">Z: 0px</span>
+    </div>
+  </header>
+
+  <main class="viewport" id="viewport">
+    <div class="world" id="world">
+
+      <section class="z-layer is-focused" data-z="0" style="transform: translateZ(0px);">
+        <div>
+          <span class="layer-badge">PLANE 00 // Z = 0px</span>
+          <h1>Depth-First Web Document</h1>
+          <p>Instead of scrolling vertically along the Y-axis, this document arranges sections along the Z-axis using CSS 3D transforms and perspective projection.</p>
+        </div>
+        <div class="layer-footer">
+          <span>Scroll mouse wheel or use top controls to dive deeper</span>
+          <button onclick="navigateToLayer(1)">Dive to Layer 1 &rarr;</button>
+        </div>
+      </section>
+
+      <section class="z-layer" data-z="-1200" style="transform: translateZ(-1200px);">
+        <div>
+          <span class="layer-badge">PLANE 01 // Z = -1200px</span>
+          <h2>Spatial Hierarchy</h2>
+          <p>Each section sits at a distinct Z-coordinate inside a <code>preserve-3d</code> container. Moving the camera forward along the Z-axis brings background planes into sharp focus while foreground planes pass past the viewer.</p>
+        </div>
+        <div class="layer-footer">
+          <button onclick="navigateToLayer(0)">&larr; Surface (Layer 0)</button>
+          <button onclick="navigateToLayer(2)">Dive to Layer 2 &rarr;</button>
+        </div>
+      </section>
+
+      <section class="z-layer" data-z="-2400" style="transform: translateZ(-2400px);">
+        <div>
+          <span class="layer-badge">PLANE 02 // Z = -2400px</span>
+          <h2>Interactive Focus &amp; Occlusion</h2>
+          <p>Inactive layers behind the active focal plane remain visible in perspective to provide spatial context, while layers passed by the camera smoothly fade out so they never block pointer events.</p>
+        </div>
+        <div class="layer-footer">
+          <button onclick="navigateToLayer(1)">&larr; Layer 1</button>
+          <button onclick="navigateToLayer(3)">Dive to Layer 3 &rarr;</button>
+        </div>
+      </section>
+
+      <section class="z-layer" data-z="-3600" style="transform: translateZ(-3600px);">
+        <div>
+          <span class="layer-badge">PLANE 03 // Z = -3600px</span>
+          <h2>Core Architecture Summary</h2>
+          <p>Built with zero external dependencies using semantic HTML5 sections, CSS <code>perspective</code>, <code>translateZ()</code>, and smooth wheel/keyboard depth interpolation.</p>
+        </div>
+        <div class="layer-footer">
+          <button onclick="navigateToLayer(2)">&larr; Layer 2</button>
+          <button onclick="navigateToLayer(0)">Return to Surface &#8634;</button>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <div class="hint">Use Mouse Wheel, Up/Down Arrow Keys, or HUD Buttons to travel along the Z-Axis</div>
+
+<script>
+  const layerPositions = [0, -1200, -2400, -3600];
+  let currentZ = 0;
+  let targetZ = 0;
+
+  const world = document.getElementById('world');
+  const layers = document.querySelectorAll('.z-layer');
+  const buttons = document.querySelectorAll('.hud-controls button');
+  const depthReadout = document.getElementById('depthReadout');
+
+  function navigateToLayer(index) {
+    targetZ = Math.abs(layerPositions[index]);
+    updateScene();
+  }
+
+  buttons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.getAttribute('data-target'), 10);
+      navigateToLayer(idx);
+    });
+  });
+
+  window.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    targetZ += e.deltaY * 1.2;
+    targetZ = Math.max(0, Math.min(3600, targetZ));
+    updateScene();
+  }, { passive: false });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+      targetZ = Math.min(3600, targetZ + 400);
+      updateScene();
+    } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+      targetZ = Math.max(0, targetZ - 400);
+      updateScene();
+    }
+  });
+
+  function updateScene() {
+    currentZ = targetZ;
+    world.style.transform = `translateZ(${currentZ}px)`;
+    depthReadout.textContent = `Z: -${Math.round(currentZ)}px`;
+
+    let closestIndex = 0;
+    let minDistance = Infinity;
+
+    layers.forEach((layer, idx) => {
+      const layerZ = parseFloat(layer.getAttribute('data-z'));
+      const relativeZ = layerZ + currentZ;
+
+      // Fade out layers that have passed behind the camera (> 250px)
+      if (relativeZ > 250) {
+        layer.style.opacity = '0';
+        layer.style.pointerEvents = 'none';
+      } else {
+        const opacity = Math.max(0.15, 1 - Math.abs(relativeZ) / 3200);
+        layer.style.opacity = opacity.toFixed(2);
+        layer.style.pointerEvents = Math.abs(relativeZ) < 400 ? 'auto' : 'none';
+      }
+
+      const dist = Math.abs(relativeZ);
+      if (dist < minDistance) {
+        minDistance = dist;
+        closestIndex = idx;
+      }
+    });
+
+    layers.forEach((layer, idx) => {
+      layer.classList.toggle('is-focused', idx === closestIndex);
+    });
+
+    buttons.forEach((btn, idx) => {
+      btn.classList.toggle('active', idx === closestIndex);
+    });
+  }
+
+  updateScene();
+</script>
+</body>
+</html>
