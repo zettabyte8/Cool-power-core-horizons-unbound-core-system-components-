@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cool Power Core — Downloads v12.0.0</title>
+<style>
+  :root{--bg:#07090d;--pn:#040a10;--ln:#14313f;--tx:#cfe6f5;--dim:#5c8ba3;--ac:#7fd7ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:
+      radial-gradient(900px 500px at 15% -10%, #0d2233 0%, transparent 70%), var(--bg);
+    color:var(--tx);font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;
+    padding:28px 22px 70px;min-height:100%}
+  header{max-width:920px;margin:0 auto 22px}
+  h1{margin:0 0 6px;font-size:19px;letter-spacing:.16em;text-transform:uppercase;
+    color:#eaf9ff;font-weight:600}
+  h1 span{color:var(--ac)}
+  .ver{display:inline-block;border:1px solid #2b6a8a;background:#0a2230;color:#bfe9ff;
+    border-radius:999px;padding:1px 9px;font-size:11px;letter-spacing:.1em;margin-left:8px}
+  .lede{color:var(--dim);max-width:780px;margin:0}
+  main{max-width:920px;margin:0 auto;display:grid;gap:14px}
+  .card{border:1px solid var(--ln);background:var(--pn);border-radius:8px;padding:14px 16px}
+  .card h2{margin:0 0 4px;font-size:13px;color:#bfe9ff;letter-spacing:.06em}
+  .card p{margin:0 0 10px;color:var(--dim);font-size:12px}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  button,a.btn{background:#0b1a24;border:1px solid #1d4256;color:#bfe9ff;border-radius:5px;
+    padding:6px 12px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+  button:hover,a.btn:hover{background:#12303f;border-color:#3aa0cc;color:#eaf9ff}
+  button.pri{background:#1d5f7f;border-color:#3aa0cc;color:#eaf9ff}
+  .meta{color:#3f6a80;font-size:11px;margin-top:10px;letter-spacing:.06em}
+  .sub{color:var(--dim);font-size:10px;letter-spacing:.14em;text-transform:uppercase;
+    margin:24px 0 8px}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  td{border-top:1px solid #0f2531;padding:5px 8px;vertical-align:top}
+  td:first-child{color:#8fd0ea;white-space:nowrap;width:210px}
+  code{color:#ffd166}
+  footer{max-width:920px;margin:26px auto 0;color:#3f6a80;font-size:11px}
+  .warn{color:#ffb27f}
+</style>
+</head>
+<body>
+<header>
+  <h1>Cool Power Core <span>Downloads</span><span class="ver">v12.0.0</span></h1>
+  <p class="lede">Fixed merge ordering and headroom, dirty-span uploads, allocation-free
+  picking, wire culling, non-writing depth on the dot pass, chunked storage, and the
+  head/body split with GL init deferred past first paint. Includes the agent brief.</p>
+</header>
+
+<main id="list"></main>
+
+<p class="sub" style="max-width:920px;margin-left:auto;margin-right:auto">Lifecycle</p>
+<div class="card" style="max-width:920px;margin:0 auto">
+<table>
+  <tr><td>start() / stop()</td><td>Global gate. <code>stop()</code> clears running but keeps
+    dots started, so they hold position at full brightness.</td></tr>
+  <tr><td>pause() / resume()</td><td>Freezes and resumes the clock without touching per-dot flags.</td></tr>
+  <tr><td>startDot(i) / stopDot(i)</td><td>Per-dot gate. Physics skips stopped dots and zeroes velocity.</td></tr>
+  <tr><td>scheduleStart({delay, order})</td><td>Staggered start, radial/index/reverse/random.
+    <code>cancelSchedule()</code> stops it.</td></tr>
+  <tr><td>setDeterministic(true)</td><td>Pins the tick to fixed step. Pair with <code>setSeed(n)</code>.</td></tr>
+</table>
+</div>
+
+<p class="sub" style="max-width:920px;margin-left:auto;margin-right:auto">Attributes and combine</p>
+<div class="card" style="max-width:920px;margin:0 auto">
+<table>
+  <tr><td>setAttr(i, {...}) / getAttr(i)</td><td>Any attribute in one call: size, opacity,
+    beh, react, weight, density and the rest.</td></tr>
+  <tr><td>setSize / setSizeRatio / paintSize</td><td>Size is a first-class channel with a
+    global <code>setSizeScale</code>.</td></tr>
+  <tr><td>mergeDots([i, j, ...])</td><td>Weighted centroid, summed mass, group id, one-level undo.</td></tr>
+  <tr><td>mergeNear(i, r) / mergeCell(cell, r)</td><td>Grid-accelerated radius merges.</td></tr>
+  <tr><td>unmergeLast()</td><td>Restores the last merge sources.</td></tr>
+  <tr><td>near(x, y, z, r)</td><td>Uniform-grid radius query over anchors.</td></tr>
+</table>
+</div>
+
+<p class="sub" style="max-width:920px;margin-left:auto;margin-right:auto">Storage</p>
+<div class="card" style="max-width:920px;margin:0 auto">
+<table>
+  <tr><td>saveState / loadState</td><td>Full scene, <code>coolcore.matrix</code> v16.</td></tr>
+  <tr><td>saveKey(n) / loadKey(n)</td><td>Named lifecycle, chunked at 500 dots.</td></tr>
+  <tr><td>saveSlot(n) / loadSlot(n)</td><td>Chunked slot storage.</td></tr>
+  <tr><td>downloadState() / loadStateFile(f)</td><td>File in and out, single object.</td></tr>
+</table>
+</div>
+
+<footer>Sources are embedded verbatim. <code>@@S@@</code> stands in for a closing script tag
+and is restored on download and on open. The brief is markdown and carries no sentinel.</footer>
+
+<script type="text/plain" id="src-engine">
+@@ENGINE@@
+</script>
+
+<script type="text/plain" id="src-embed">
+@@EMBED@@
+</script>
+
+<script type="text/plain" id="src-grid">
+@@GRID@@
+</script>
+
+<script type="text/plain" id="src-brief">
+@@BRIEF@@
+</script>
+
+<script>
+(function(){
+  var CLOSE = "<" + "/script>";
+  var FILES = [
+    { id:"src-engine", name:"cool-power-core-engine.html.md", kind:"html",
+      desc:"Full engine, v12.0.0. Fixed merge, dirty-span uploads, culled wire, chunked save, deferred GL init." },
+    { id:"src-embed", name:"embed-example.html.md", kind:"html",
+      desc:"Host page driving lifecycle, merge, schedule, keys and determinism over the bridge." },
+    { id:"src-grid", name:"cool-power-core-dot-grid-labeled.html.md", kind:"html",
+      desc:"Standalone labelled grid with per-dot start and stop." },
+    { id:"src-brief", name:"cool-power-core-agent-brief.md", kind:"md",
+      desc:"Architecture, data model, what is missing for Horizons Unbound, reusable surface, frame budget." }
+  ];
+
+  function src(id, kind){
+    var t = document.getElementById(id).textContent;
+    return kind === "md" ? t : t.replace(/@@S@@/g, CLOSE);
+  }
+
+  var list = document.getElementById("list");
+  FILES.forEach(function(f){
+    var card = document.createElement("div");
+    card.className = "card";
+    var h = document.createElement("h2");
+    h.textContent = f.name;
+    var p = document.createElement("p");
+    p.textContent = f.desc;
+    var row = document.createElement("div");
+    row.className = "row";
+
+    var dl = document.createElement("button");
+    dl.className = "pri";
+    dl.textContent = "Download";
+    dl.onclick = function(){
+      var blob = new Blob([src(f.id, f.kind)], { type: "text/plain" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = f.name;
+      a.click();
+      setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+    };
+
+    var op = document.createElement("a");
+    op.className = "btn";
+    op.textContent = "Open";
+    op.target = "_blank";
+    op.rel = "noopener";
+    op.href = "#";
+    op.onclick = function(e){
+      e.preventDefault();
+      var blob = new Blob([src(f.id, f.kind)],
+        { type: f.kind === "md" ? "text/plain" : "text/html" });
+      window.open(URL.createObjectURL(blob), "_blank");
+    };
+
+    var cp = document.createElement("button");
+    cp.textContent = "Copy";
+    cp.onclick = function(){
+      navigator.clipboard.writeText(src(f.id, f.kind)).then(function(){
+        cp.textContent = "Copied";
+        setTimeout(function(){ cp.textContent = "Copy"; }, 1200);
+      });
+    };
+
+    row.appendChild(dl);
+    row.appendChild(op);
+    row.appendChild(cp);
+    card.appendChild(h);
+    card.appendChild(p);
+    card.appendChild(row);
+    var m = document.createElement("div");
+    m.className = "meta";
+    m.textContent = "single document · " + Math.round(src(f.id, f.kind).length / 1024) + " kb";
+    card.appendChild(m);
+    list.appendChild(card);
+  });
+})();
+</script>
+</body>
+</html>

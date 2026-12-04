@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cool Power Core — Labelled Dot Grid v12.0.0</title>
+<style>
+  html,body{margin:0;height:100%;background:#07090d;color:#cfe6f5;
+    font:12px/1.5 ui-monospace,Menlo,monospace;overflow:hidden}
+  canvas{display:block;width:100%;height:100%;cursor:crosshair}
+  #hud{position:fixed;left:10px;top:10px;white-space:pre;pointer-events:none;
+    color:#7fd7ff;font-size:11px;line-height:1.5}
+  #label{position:fixed;pointer-events:none;transform:translate(-50%,-170%);
+    padding:2px 6px;border:1px solid #2b6a8a;background:#04121acc;color:#bfe9ff;
+    border-radius:3px;font-size:11px;white-space:nowrap;display:none}
+  #bar{position:fixed;left:10px;bottom:10px;display:flex;gap:6px}
+  button{background:#0b1a24;border:1px solid #1d4256;color:#bfe9ff;border-radius:4px;
+    padding:5px 10px;font:inherit;cursor:pointer}
+  button:hover{background:#12303f}
+  button.on{background:#1d5f7f;border-color:#3aa0cc}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="label"></div>
+<div id="bar">
+  <button id="bStart">Start</button>
+  <button id="bStop">Stop</button>
+  <button id="bSave">Save</button>
+  <button id="bLoad">Load</button>
+  <button id="bLabels" class="on">Labels</button>
+</div>
+<script>
+var cv = document.getElementById("c"), ctx = cv.getContext("2d");
+var hud = document.getElementById("hud"), labelEl = document.getElementById("label");
+
+var W = 1, H = 1, dpr = 1;
+var yaw = 0.6, pitch = -0.34, dist = 340;
+var life = "stopped", runClock = 0, labels = true, selected = null;
+var dragging = false, lx = 0, ly = 0;
+
+var N = 9, SPAN = 200, STEP = SPAN / (N - 1), OFF = SPAN / 2;
+var dots = [];
+
+for (var z = 0; z < N; z++) for (var y = 0; y < N; y++) for (var x = 0; x < N; x++){
+  dots.push({
+    x: -OFF + x * STEP, y: -OFF + y * STEP, z: -OFF + z * STEP,
+    started: 0, running: 0, phase: (dots.length * 0.618) % 6.283
+  });
+}
+
+function resize(){
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = Math.floor(innerWidth * dpr);
+  H = Math.floor(innerHeight * dpr);
+  cv.width = W; cv.height = H;
+}
+addEventListener("resize", resize);
+resize();
+
+function project(p){
+  var cp = Math.cos(pitch), sp = Math.sin(pitch);
+  var cy = Math.cos(yaw), sy = Math.sin(yaw);
+  var rx = p.x * cy - p.z * sy;
+  var rz = p.x * sy + p.z * cy;
+  var ry = p.y * cp - rz * sp;
+  var rz2 = p.y * sp + rz * cp;
+  var w = dist - rz2;
+  if (w < 20) return null;
+  return { x: W / 2 + rx * (W / dist) * 0.9, y: H / 2 - ry * (H / dist) * 0.9, w: w };
+}
+
+function draw(){
+  ctx.fillStyle = "#07090d";
+  ctx.fillRect(0, 0, W, H);
+
+  var proj = dots.map(project);
+  var live = 0;
+
+  for (var i = 0; i < dots.length; i++){
+    var p = proj[i];
+    if (!p) continue;
+    var d = dots[i];
+    if (d.running) live++;
+    var r = Math.max(1.2, 26 / p.w * dpr * 2.2) *
+            (1 + Math.sin(runClock * 1.6 + d.phase) * 0.14 * d.running);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, 6.2832);
+    ctx.fillStyle = d.started
+      ? "rgba(127,215,255," + (0.28 + 0.62 * Math.min(1, 220 / p.w)) + ")"
+      : "rgba(127,215,255,0.16)";
+    ctx.fill();
+  }
+
+  if (selected !== null && labels && proj[selected]){
+    var sp2 = proj[selected];
+    labelEl.style.display = "block";
+    labelEl.style.left = (sp2.x / dpr) + "px";
+    labelEl.style.top = (sp2.y / dpr) + "px";
+    var sd = dots[selected];
+    labelEl.textContent = "dot " + selected + " · " +
+      (sd.running ? "running" : sd.started ? "stopped" : "idle");
+  } else labelEl.style.display = "none";
+
+  hud.textContent = "life     " + life + "\nrunning  " + live + " / " + dots.length +
+    "\ndots     " + dots.length + "\nselected " + (selected === null ? "none" : selected);
+
+  requestAnimationFrame(tick);
+}
+
+var last = performance.now();
+function tick(now){
+  var dt = Math.min((now - last) / 1000, 0.25);
+  last = now;
+  if (life === "running"){
+    runClock += dt;
+    yaw += dt * 0.12;
+  }
+  draw();
+}
+
+function nearest(mx, my){
+  var best = null, bd = 16 * dpr;
+  for (var i = 0; i < dots.length; i++){
+    var p = project(dots[i]);
+    if (!p) continue;
+    var d = Math.hypot(p.x - mx * dpr, p.y - my * dpr);
+    if (d < bd){ bd = d; best = i; }
+  }
+  return best;
+}
+
+cv.addEventListener("pointerdown", function(e){
+  dragging = true; lx = e.clientX; ly = e.clientY;
+  cv.setPointerCapture(e.pointerId);
+  var hit = nearest(e.clientX, e.clientY);
+  if (hit !== null) selected = hit;
+});
+cv.addEventListener("pointermove", function(e){
+  if (!dragging) return;
+  yaw += (e.clientX - lx) * 0.006;
+  pitch = Math.max(-1.4, Math.min(1.4, pitch - (e.clientY - ly) * 0.006));
+  lx = e.clientX; ly = e.clientY;
+});
+cv.addEventListener("pointerup", function(e){ dragging = false; cv.releasePointerCapture(e.pointerId); });
+cv.addEventListener("wheel", function(e){
+  e.preventDefault();
+  dist = Math.max(120, Math.min(900, dist * (1 + Math.sign(e.deltaY) * 0.08)));
+}, { passive: false });
+
+function setLife(next){
+  life = next;
+  var on = next === "running";
+  for (var i = 0; i < dots.length; i++){
+    if (on){ dots[i].started = 1; dots[i].running = 1; }
+    else dots[i].running = 0;
+  }
+}
+document.getElementById("bStart").onclick = function(){ setLife("running"); };
+document.getElementById("bStop").onclick = function(){ setLife("stopped"); };
+document.getElementById("bSave").onclick = function(){
+  var blob = new Blob([JSON.stringify({
+    format: "coolcore.grid", version: 2, life: life,
+    dots: dots.map(function(d, i){ return { i: i, started: d.started, running: d.running }; })
+  })], { type: "application/json" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "coolcore-grid-" + Date.now() + ".json";
+  a.click();
+};
+document.getElementById("bLoad").onclick = function(){
+  var inp = document.createElement("input");
+  inp.type = "file"; inp.accept = ".json";
+  inp.onchange = function(){
+    var f = inp.files[0];
+    if (!f) return;
+    var r = new FileReader();
+    r.onload = function(ev){
+      var d = JSON.parse(ev.target.result);
+      life = d.life === "running" ? "running" : "stopped";
+      var recs = d.dots || [];
+      for (var k = 0; k < recs.length; k++){
+        var t = dots[recs[k].i];
+        if (!t) continue;
+        t.started = recs[k].started;
+        t.running = recs[k].running;
+      }
+    };
+    r.readAsText(f);
+  };
+  inp.click();
+};
+document.getElementById("bLabels").onclick = function(e){
+  labels = !labels;
+  e.target.classList.toggle("on", labels);
+};
+
+addEventListener("keydown", function(e){
+  var k = e.key.toLowerCase();
+  if (k === "l") document.getElementById("bLabels").click();
+  if (k === " "){ e.preventDefault(); setLife(life === "running" ? "stopped" : "running"); }
+  if (selected !== null && (k === "s" || k === "x")){
+    dots[selected].started = 1;
+    dots[selected].running = k === "s" ? 1 : 0;
+  }
+});
+
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

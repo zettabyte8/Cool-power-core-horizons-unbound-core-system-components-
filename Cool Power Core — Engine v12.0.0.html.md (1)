@@ -1,0 +1,1775 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cool Power Core — Engine v12.0.0</title>
+<style>
+  html,body{margin:0;height:100%;background:#07090d;color:#cfe6f5;
+    font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow:hidden}
+  #stage{position:fixed;inset:0}
+  canvas{display:block;width:100%;height:100%}
+  #hud{position:fixed;left:10px;top:10px;white-space:pre;pointer-events:none;
+    color:#7fd7ff;text-shadow:0 0 6px #0af8;font-size:11px;line-height:1.45}
+  #label{position:fixed;pointer-events:none;transform:translate(-50%,-160%);
+    padding:2px 6px;border:1px solid #2b6a8a;background:#04121acc;color:#bfe9ff;
+    border-radius:3px;font-size:11px;display:none;white-space:nowrap}
+  #panel{position:fixed;right:10px;top:10px;width:242px;max-height:calc(100% - 20px);
+    overflow:auto;background:#040a10e6;border:1px solid #14313f;border-radius:6px;
+    padding:8px;backdrop-filter:blur(6px)}
+  #panel h2{margin:0 0 6px;font-size:11px;letter-spacing:.14em;color:#5fb6d8;
+    text-transform:uppercase;font-weight:600}
+  .row{display:flex;gap:4px;margin:0 0 6px}
+  .row > *{flex:1;min-width:0}
+  button{background:#0b1a24;border:1px solid #1d4256;color:#bfe9ff;border-radius:4px;
+    padding:4px 6px;font:inherit;cursor:pointer}
+  button:hover{background:#12303f}
+  button.on{background:#1d5f7f;border-color:#3aa0cc;color:#eaf9ff}
+  select,input[type=range],input[type=text]{width:100%;background:#0b1a24;
+    border:1px solid #1d4256;color:#bfe9ff;border-radius:4px;font:inherit;padding:3px}
+  .sub{color:#5c8ba3;font-size:10px;letter-spacing:.1em;text-transform:uppercase;
+    margin:8px 0 4px;border-top:1px solid #102531;padding-top:6px}
+  .out{color:#8fd0ea;font-size:10px;text-align:right;flex:0 0 40px}
+</style>
+<script type="text/plain" id="src-vs-dot">
+#version 300 es
+precision highp float;
+layout(location=0) in vec2 aCorner;
+layout(location=1) in vec3 aPos;
+layout(location=2) in vec3 aColor;
+layout(location=3) in vec2 aGeo;
+layout(location=4) in float aSlot;
+layout(location=5) in vec4 aBeh;
+layout(location=6) in vec2 aReact;
+layout(location=7) in float aPersp;
+layout(location=8) in vec2 aShift;
+layout(location=9) in vec3 aMat;
+layout(location=10) in vec3 aMat2;
+layout(location=11) in vec3 aState;
+
+uniform mat4 uModel, uView, uProj;
+uniform vec3 uReactP;
+uniform float uClock, uRunClock, uPointScale, uMaxDepth, uReactR;
+uniform float uPerspNear, uPerspFar, uSizeScale;
+uniform vec2 uViewport;
+
+out vec2 vUV; out vec3 vColor; out float vOpacity; out float vSlot;
+out float vGlow; out float vStart;
+
+void main(){
+  float started = aState.x, running = aState.y, vis = aState.z;
+  float tt = uRunClock * aBeh.z + aBeh.w;
+  vec3 off = vec3(0.0);
+
+  if (aBeh.x > 0.5 && aBeh.x < 1.5){
+    off = vec3(sin(tt), cos(tt*0.83)*0.7, sin(tt*0.61)*0.9) * aBeh.y;
+  } else if (aBeh.x < 2.5 && aBeh.x > 0.5){
+    off = vec3(cos(tt)*aBeh.y, sin(tt)*aBeh.y*0.35, sin(tt*1.7)*aBeh.y);
+  } else if (aBeh.x < 3.5 && aBeh.x > 0.5){
+    off = vec3(sin(tt*7.3), cos(tt*6.1), sin(tt*8.7)) * aBeh.y * 0.5;
+  } else if (aBeh.x < 4.5 && aBeh.x > 0.5){
+    off = normalize(aPos + 1e-4) * sin(tt) * aBeh.y;
+  } else if (aBeh.x > 4.5){
+    off = vec3(sin(tt*0.7)*aBeh.y*0.3, mod(uRunClock*aBeh.z*aBeh.y*4.0, 40.0), 0.0);
+  }
+  off *= running;
+
+  float glow = 0.0, swell = 0.0;
+  if (aReact.x > 0.5){
+    vec3 d = aPos + off - uReactP;
+    float dist = length(d);
+    float prox = clamp(1.0 - dist / max(1.0, uReactR), 0.0, 1.0);
+    float fall = prox * prox;
+    if (aReact.x < 1.5) off += normalize(d + 1e-4) * fall * aReact.y;
+    else if (aReact.x < 2.5) off -= normalize(d + 1e-4) * fall * aReact.y;
+    else if (aReact.x < 3.5) swell = fall * aReact.y * 0.3;
+    else glow = fall * aReact.y;
+  }
+
+  vec4 vp = uView * uModel * vec4(aPos + off, 1.0);
+  float baseW = max(0.5, -vp.z);
+  float k = clamp(aPersp, 0.0, 4.0) * 0.25;
+  float w = max(0.5, mix(baseW, uPerspNear + (uPerspFar - uPerspNear) * k, k));
+  vec3 ndc = vp.xyz / w;
+  ndc.xy += aShift * k;
+
+  float px = aGeo.x * uSizeScale * uPointScale / max(0.5, w) * (1.0 + swell) * 0.5 * vis;
+  vec2 nOff = aCorner * px * 2.0 / uViewport;
+
+  gl_Position = vec4(ndc.xy + nOff, ndc.z, 1.0) * w;
+  vUV = aCorner * 0.5 + 0.5;
+  vColor = aColor;
+  vOpacity = aGeo.y * vis;
+  vSlot = aSlot;
+  vGlow = glow;
+  vStart = started;
+}
+</script>
+<script type="text/plain" id="src-fs-dot">
+#version 300 es
+precision highp float;
+in vec2 vUV; in vec3 vColor; in float vOpacity; in float vSlot;
+in float vGlow; in float vStart;
+uniform sampler2D uAtlas;
+out vec4 outColor;
+void main(){
+  vec2 p = vUV * 2.0 - 1.0;
+  float r2 = dot(p, p);
+  if (r2 > 1.0) discard;
+  float edge = smoothstep(1.0, 0.72, r2);
+  vec3 col = vColor * mix(0.28, 1.0, vStart) + vGlow * 0.9;
+  float a = vOpacity * edge;
+  if (vSlot >= 0.0){
+    int s = int(vSlot + 0.5);
+    vec2 cell = vec2(mod(float(s), 4.0), floor(float(s) / 4.0));
+    vec4 tex = texture(uAtlas, (cell + vUV) / 4.0);
+    col = mix(col, tex.rgb, tex.a);
+    a *= max(tex.a, 0.15);
+  }
+  outColor = vec4(col, a);
+}
+</script>
+<script type="text/plain" id="src-vs-edge">
+#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+uniform mat4 uModel, uView, uProj;
+void main(){ gl_Position = uProj * uView * uModel * vec4(aPos, 1.0); }
+</script>
+<script type="text/plain" id="src-fs-edge">
+#version 300 es
+precision highp float;
+out vec4 o;
+void main(){ o = vec4(0.28, 0.62, 0.78, 0.16); }
+</script>
+<script type="text/plain" id="src-vs-over">
+#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aCol;
+uniform mat4 uModel, uView, uProj;
+out vec3 vC;
+void main(){ vC = aCol; gl_Position = uProj * uView * uModel * vec4(aPos, 1.0); }
+</script>
+<script type="text/plain" id="src-fs-over">
+#version 300 es
+precision highp float;
+in vec3 vC;
+out vec4 o;
+void main(){ o = vec4(vC, 1.0); }
+</script>
+<script>
+window.CoolCore = (function () {
+"use strict";
+
+const PALETTE = ["#e63946","#f4a261","#e9c46a","#2a9d8f","#3a86ff",
+                 "#8338ec","#ff006e","#06d6a0","#118ab2","#ef476f","#ffd166"];
+const STRIDE = 28, HEADROOM = 64, FOV = 50 * Math.PI / 180;
+const PITCH_LIMIT = Math.PI / 2 - 0.05;
+const SPRING = 5.0, HIST_LEN = 28, TRACK_CAP = 64, MAXF = .25;
+const ATLAS = 1024, CELLS = 4, CELL = ATLAS / CELLS, MAX_SLOTS = CELLS * CELLS;
+const CELL_SIZE = 32;
+
+const MATRIX_FORMAT = "coolcore.matrix", MATRIX_VERSION = 16;
+const HISTORY_FORMAT = "coolcore.history", HISTORY_VERSION = 3;
+const CHUNK = 500;
+const KEY_PREFIX = "coolcore.key.", SLOT_PREFIX = "coolcore.slot.";
+
+const BEH = { static: 0, drift: 1, orbit: 2, jitter: 3, breathe: 4, rise: 5 };
+const REA = { none: 0, repel: 1, attract: 2, swell: 3, glow: 4 };
+const SRC = { pointer: 0, selected: 1, custom: 2, off: 3 };
+
+const M4 = {
+  create: () => new Float32Array(16),
+  identity(o){ o.set([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]); return o; },
+  mul(o, a, b){
+    for (let i = 0; i < 4; i++){
+      const a0=a[i], a1=a[i+4], a2=a[i+8], a3=a[i+12];
+      o[i]    = a0*b[0]  + a1*b[1]  + a2*b[2]  + a3*b[3];
+      o[i+4]  = a0*b[4]  + a1*b[5]  + a2*b[6]  + a3*b[7];
+      o[i+8]  = a0*b[8]  + a1*b[9]  + a2*b[10] + a3*b[11];
+      o[i+12] = a0*b[12] + a1*b[13] + a2*b[14] + a3*b[15];
+    }
+    return o;
+  },
+  perspective(o, fovy, aspect, near, far){
+    const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+    o.set([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+    return o;
+  },
+  invert(o, m){
+    const a00=m[0],a01=m[1],a02=m[2],a03=m[3], a10=m[4],a11=m[5],a12=m[6],a13=m[7],
+          a20=m[8],a21=m[9],a22=m[10],a23=m[11], a30=m[12],a31=m[13],a32=m[14],a33=m[15];
+    const b00=a00*a11-a01*a10, b01=a00*a12-a02*a10, b02=a00*a13-a03*a10,
+          b03=a01*a12-a02*a11, b04=a01*a13-a03*a11, b05=a02*a13-a03*a12,
+          b06=a20*a31-a21*a30, b07=a20*a32-a22*a30, b08=a20*a33-a23*a30,
+          b09=a21*a32-a22*a31, b10=a21*a33-a23*a31, b11=a22*a33-a23*a32;
+    let det = b00*b11 - b01*b10 + b02*b09 + b03*b08 - b04*b07 + b05*b06;
+    if (!det) return M4.identity(o);
+    det = 1 / det;
+    o[0]=(a11*b11-a12*b10+a13*b09)*det;  o[1]=(a02*b10-a01*b11-a03*b09)*det;
+    o[2]=(a31*b05-a32*b04+a33*b03)*det;  o[3]=(a22*b04-a21*b05-a23*b03)*det;
+    o[4]=(a12*b08-a10*b11-a13*b07)*det;  o[5]=(a00*b11-a02*b08+a03*b07)*det;
+    o[6]=(a32*b02-a30*b05-a33*b01)*det;  o[7]=(a20*b05-a22*b02+a23*b01)*det;
+    o[8]=(a10*b10-a11*b08+a13*b06)*det;  o[9]=(a01*b08-a00*b10-a03*b06)*det;
+    o[10]=(a30*b04-a31*b02+a33*b00)*det; o[11]=(a21*b02-a20*b04-a23*b00)*det;
+    o[12]=(a11*b07-a10*b09-a12*b06)*det; o[13]=(a00*b09-a01*b07+a02*b06)*det;
+    o[14]=(a31*b01-a30*b03-a32*b00)*det; o[15]=(a20*b03-a21*b01+a22*b00)*det;
+    return o;
+  },
+  tp(m, x, y, z){
+    return [m[0]*x+m[4]*y+m[8]*z+m[12], m[1]*x+m[5]*y+m[9]*z+m[13],
+            m[2]*x+m[6]*y+m[10]*z+m[14]];
+  }
+};
+
+const src = id => document.getElementById(id).textContent;
+const pool = { entries: [], clock: 0 };
+
+function createInstance(container, opts) {
+  opts = opts || {};
+  const canvas = document.createElement("canvas");
+  container.appendChild(canvas);
+  const gl = canvas.getContext("webgl2", { antialias: true, alpha: false,
+    powerPreference: "high-performance" });
+  if (!gl) throw new Error("WebGL2 unavailable");
+
+  const state = {
+    clock: 0, runClock: 0, prev: null, seed: 0,
+    life: "idle", startedAt: 0, pausedAt: 0,
+    density: Math.max(3, Math.min(20, opts.density || 14)),
+    maxDepth: 2000, moveSpeed: 120, sizeScale: 1, baseSize: 2,
+    showLabels: true, showWire: true, wireDist: 620,
+    selected: null, multi: new Set(),
+    dots: 0, live: 0, cap: 0, edges: 0, perCell: 1, free: [], index: null,
+    inst: new Float32Array(0), rest: new Float32Array(0), vel: new Float32Array(0),
+    anchor: new Float32Array(0), vac: new Float32Array(0), nb: new Int32Array(0),
+    dirtyMin: Infinity, dirtyMax: -1,
+    BOUND: 100, mergeSeq: 0, lastMerge: null, group: new Map(),
+    schedTimer: 0, schedInfo: null, autoPersist: false,
+    reactOn: false, reactP: [0,0,0], reactR: 42,
+    reactSource: SRC.pointer, hoverThrottle: 45, reactThrottle: 90,
+    lastReactEmit: 0, reactCell: -1,
+    perspMode: false, perspNear: 60, perspFar: 1400,
+    physAcc: 0, physMs: 0, physLast: 0, physMode: "adaptive",
+    physBase: 1000/60, physFixed: 1000/60, physFloor: 50,
+    physMaxStep: 120, physBudget: 4,
+    migrateEnabled: true, softBounds: true, anchorPull: 0, vacuum: 0, vacRange: 30,
+    defaultBehavior: BEH[opts.behavior] || 0, defaultReaction: REA[opts.reaction] || 0,
+    defaultAmp: opts.amp !== undefined ? opts.amp : 2,
+    defaultSpeed: opts.behaviorSpeed !== undefined ? opts.behaviorSpeed : 1,
+    defaultRamp: opts.reactionStrength !== undefined ? opts.reactionStrength : 4,
+    defaultPersp: opts.perspective !== undefined ? opts.perspective : 0,
+    tracked: new Set(), hist: new Map()
+  };
+
+  const core = { mounted: true, last: 0, acc: 0, key: null, weight: 1,
+                 pinLevel: 0, poolEntry: null, raf: 0,
+                 slotSrc: new Array(MAX_SLOTS).fill(null) };
+  const listeners = new Map();
+
+  function emit(name, detail){
+    const set = listeners.get(name);
+    if (set) for (const fn of [...set]) { try { fn(detail); } catch (e) { console.error(e); } }
+    if (window.parent !== window) {
+      try { window.parent.postMessage({ type: "coolcore:event", name, detail }, "*"); } catch (e) {}
+    }
+  }
+  function on(name, fn){
+    if (!listeners.has(name)) listeners.set(name, new Set());
+    listeners.get(name).add(fn);
+    return api;
+  }
+  function off(name, fn){
+    const set = listeners.get(name);
+    if (set) { if (fn) set.delete(fn); else set.clear(); }
+    return api;
+  }
+
+  const dotProg = build(src("src-vs-dot"), src("src-fs-dot"));
+  const edgeProg = build(src("src-vs-edge"), src("src-fs-edge"));
+  const overProg = build(src("src-vs-over"), src("src-fs-over"));
+
+  const u = locs(dotProg, ["uModel","uView","uProj","uReactP","uClock","uRunClock",
+    "uPointScale","uMaxDepth","uReactR","uPerspNear","uPerspFar","uSizeScale",
+    "uViewport","uAtlas"]);
+  const ue = locs(edgeProg, ["uModel","uView","uProj"]);
+  const uo = locs(overProg, ["uModel","uView","uProj"]);
+
+  function build(vs, fs){
+    const p = gl.createProgram();
+    for (const [type, text] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, text); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+        throw new Error(gl.getShaderInfoLog(s) || "shader");
+      gl.attachShader(p, s); gl.deleteShader(s);
+    }
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || "link");
+    return p;
+  }
+  function locs(p, names){
+    const o = {};
+    for (const n of names) o[n] = gl.getUniformLocation(p, n);
+    return o;
+  }
+
+  const cornerBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const instBuf = gl.createBuffer();
+  const edgeBuf = gl.createBuffer();
+  const overBuf = gl.createBuffer();
+
+  const atlasTex = gl.createTexture();
+  const atlasCanvas = document.createElement("canvas");
+  atlasCanvas.width = atlasCanvas.height = ATLAS;
+  const atlasCtx = atlasCanvas.getContext("2d");
+  const slotUsers = Array.from({ length: MAX_SLOTS }, () => new Set());
+  const slotStamp = new Float64Array(MAX_SLOTS);
+  let slotClock = 0, atlasReady = false;
+
+  function uploadAtlas(){
+    gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlasCanvas);
+    if (!atlasReady){
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      atlasReady = true;
+    }
+  }
+
+  const dotVAO = gl.createVertexArray();
+  gl.bindVertexArray(dotVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+  const S = STRIDE * 4;
+  const attr = (i, n, off) => {
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, n, gl.FLOAT, false, S, off * 4);
+    gl.vertexAttribDivisor(i, 1);
+  };
+  attr(1,3,0); attr(2,3,3); attr(3,2,6); attr(4,1,8); attr(5,4,9);
+  attr(6,2,13); attr(7,1,15); attr(8,2,16); attr(9,3,18); attr(10,3,21); attr(11,3,24);
+  gl.bindVertexArray(null);
+
+  const edgeVAO = gl.createVertexArray();
+  gl.bindVertexArray(edgeVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, edgeBuf);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+
+  const overVAO = gl.createVertexArray();
+  gl.bindVertexArray(overVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, overBuf);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+  gl.bindVertexArray(null);
+
+  let vw = 1, vh = 1, dpr = 1;
+  function resize(){
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    vw = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    vh = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    canvas.width = vw; canvas.height = vh;
+    gl.viewport(0, 0, vw, vh);
+  }
+  const ro = new ResizeObserver(resize);
+  ro.observe(canvas);
+  resize();
+
+  const cam = { yaw: 0.6, pitch: -0.34, dist: 330 };
+  const model = M4.identity(M4.create());
+  const view = M4.create(), proj = M4.create(), vp = M4.create(), mvp = M4.create(), inv = M4.create();
+
+  function buildView(){
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    const eye = [cam.dist * cp * sy, cam.dist * sp, cam.dist * cp * cy];
+    const f = norm([-eye[0], -eye[1], -eye[2]]);
+    const s = norm(cross(f, [0,1,0]));
+    const v = cross(s, f);
+    view.set([s[0], v[0], -f[0], 0, s[1], v[1], -f[1], 0, s[2], v[2], -f[2], 0,
+      -dot(s,eye), -dot(v,eye), dot(f,eye), 1]);
+  }
+  function buildProj(){ M4.perspective(proj, FOV, vw / vh, 1, 4000); }
+  const sub = (a,b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+  const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const norm = a => { const l = Math.hypot(a[0],a[1],a[2]) || 1; return [a[0]/l,a[1]/l,a[2]/l]; };
+
+  function markDirty(i){
+    if (i < state.dirtyMin) state.dirtyMin = i;
+    if (i > state.dirtyMax) state.dirtyMax = i;
+  }
+  function flushDirty(){
+    if (state.dirtyMin > state.dirtyMax) return;
+    const a = state.dirtyMin;
+    const b = Math.min(state.dirtyMax, state.live - 1);
+    state.dirtyMin = Infinity; state.dirtyMax = -1;
+    if (b < a) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, a * S, state.inst.subarray(a * STRIDE, (b + 1) * STRIDE));
+  }
+  function flushDot(i){
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, i * S, state.inst.subarray(i * STRIDE, i * STRIDE + STRIDE));
+  }
+
+  function buildScene(n){
+    n = Math.max(3, Math.min(20, n | 0));
+    state.density = n;
+    const span = 200, step = span / (n - 1), off = span / 2;
+    const size = Math.max(1.6, (span / n) * 0.46);
+    const count = n * n * n, cap = count + HEADROOM;
+
+    state.dots = count; state.live = count; state.cap = cap;
+    state.perCell = 1; state.edges = 0; state.free.length = 0;
+    state.baseSize = size;
+    state.inst = new Float32Array(cap * STRIDE);
+    state.rest = new Float32Array(cap * 3);
+    state.vel = new Float32Array(cap * 3);
+    state.anchor = new Float32Array(cap * 3);
+    state.vac = new Float32Array(cap * 3);
+    state.nb = new Int32Array(count * 6).fill(-1);
+    state.BOUND = off + step;
+    state.selected = null; state.multi.clear();
+    state.tracked.clear(); state.hist.clear(); state.group.clear();
+    state.lastMerge = null; state.index = null;
+    state.dirtyMin = Infinity; state.dirtyMax = -1;
+
+    const rnd = mulberry32(state.seed || 1);
+    const edges = [];
+    const idx = (x, y, z) => (z * n + y) * n + x;
+
+    for (let z = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++){
+      const k = idx(x, y, z), o = k * STRIDE;
+      const px = -off + x * step, py = -off + y * step, pz = -off + z * step;
+      const hex = PALETTE[k % PALETTE.length];
+      state.inst[o] = px; state.inst[o+1] = py; state.inst[o+2] = pz;
+      state.inst[o+3] = parseInt(hex.slice(1,3),16)/255;
+      state.inst[o+4] = parseInt(hex.slice(3,5),16)/255;
+      state.inst[o+5] = parseInt(hex.slice(5,7),16)/255;
+      state.inst[o+6] = size; state.inst[o+7] = 0.92; state.inst[o+8] = -1;
+      state.inst[o+9] = state.defaultBehavior;
+      state.inst[o+10] = state.defaultAmp;
+      state.inst[o+11] = state.defaultSpeed;
+      state.inst[o+12] = rnd() * 6.283;
+      state.inst[o+13] = state.defaultReaction;
+      state.inst[o+14] = state.defaultRamp;
+      state.inst[o+15] = state.defaultPersp;
+      state.inst[o+18] = 1; state.inst[o+19] = 0; state.inst[o+20] = 1;
+      state.inst[o+21] = 0.3; state.inst[o+22] = 0.5; state.inst[o+23] = 1;
+      state.inst[o+24] = state.life === "running" || state.life === "paused" ? 1 : 0;
+      state.inst[o+25] = state.life === "running" ? 1 : 0;
+      state.inst[o+26] = 1;
+      state.rest[k*3] = px; state.rest[k*3+1] = py; state.rest[k*3+2] = pz;
+      state.anchor[k*3] = px; state.anchor[k*3+1] = py; state.anchor[k*3+2] = pz;
+
+      const put = (a, b) => { edges.push(state.inst[a*STRIDE], state.inst[a*STRIDE+1],
+        state.inst[a*STRIDE+2], state.inst[b*STRIDE], state.inst[b*STRIDE+1], state.inst[b*STRIDE+2]); };
+      if (x+1 < n){ put(k, idx(x+1,y,z)); state.nb[k*6] = idx(x+1,y,z); state.nb[idx(x+1,y,z)*6+1] = k; }
+      if (y+1 < n){ put(k, idx(x,y+1,z)); state.nb[k*6+2] = idx(x,y+1,z); state.nb[idx(x,y+1,z)*6+3] = k; }
+      if (z+1 < n){ put(k, idx(x,y,z+1)); state.nb[k*6+4] = idx(x,y,z+1); state.nb[idx(x,y,z+1)*6+5] = k; }
+    }
+    state.edges = edges.length / 6;
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, state.inst, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, edgeBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(edges), gl.STATIC_DRAW);
+  }
+
+  function mulberry32(a){
+    return function(){
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  function isVisible(i){ return state.inst[i*STRIDE+26] > 0.5; }
+  function allocIndex(){
+    if (state.free.length) return state.free.pop();
+    if (state.live >= state.cap) return -1;
+    return state.live++;
+  }
+  function freeIndex(i){
+    state.inst[i*STRIDE+26] = 0;
+    state.inst[i*STRIDE+25] = 0;
+    state.free.push(i);
+    if (state.selected === i) state.selected = null;
+    state.multi.delete(i);
+    releaseSlot(i);
+    state.tracked.delete(i); state.hist.delete(i);
+    state.index = null;
+  }
+
+  /* ---------- spatial index ---------- */
+  function gridKey(x, y, z){
+    return ((Math.floor(x / CELL_SIZE) + 512) * 1024 +
+            (Math.floor(y / CELL_SIZE) + 512)) * 1024 +
+            (Math.floor(z / CELL_SIZE) + 512);
+  }
+  function ensureIndex(){
+    if (state.index) return state.index;
+    const m = new Map();
+    for (let i = 0; i < state.live; i++){
+      if (!isVisible(i)) continue;
+      const k = gridKey(state.inst[i*STRIDE], state.inst[i*STRIDE+1], state.inst[i*STRIDE+2]);
+      let a = m.get(k);
+      if (!a){ a = []; m.set(k, a); }
+      a.push(i);
+    }
+    state.index = m;
+    return m;
+  }
+  function near(x, y, z, r){
+    const m = ensureIndex();
+    const out = [];
+    const lo = [Math.floor((x - r) / CELL_SIZE), Math.floor((y - r) / CELL_SIZE),
+                Math.floor((z - r) / CELL_SIZE)];
+    const hi = [Math.floor((x + r) / CELL_SIZE), Math.floor((y + r) / CELL_SIZE),
+                Math.floor((z + r) / CELL_SIZE)];
+    for (let gx = lo[0]; gx <= hi[0]; gx++)
+      for (let gy = lo[1]; gy <= hi[1]; gy++)
+        for (let gz = lo[2]; gz <= hi[2]; gz++){
+          const a = m.get(((gx + 512) * 1024 + (gy + 512)) * 1024 + (gz + 512));
+          if (a) for (const i of a) out.push(i);
+        }
+    return out;
+  }
+
+  function setLife(next, why){
+    if (state.life === next) return;
+    const from = state.life;
+    state.life = next;
+    const on_ = next === "running";
+    if (on_) state.startedAt = state.clock;
+    if (next === "paused") state.pausedAt = state.clock;
+    for (let i = 0; i < state.live; i++){
+      if (!isVisible(i)) continue;
+      if (on_){ state.inst[i*STRIDE+24] = 1; state.inst[i*STRIDE+25] = 1; }
+      else state.inst[i*STRIDE+25] = 0;
+    }
+    state.dirtyMin = 0; state.dirtyMax = state.live - 1;
+    flushDirty();
+    emit("life", { from, to: next, why: why || null });
+    if (next === "running") emit(from === "paused" ? "resume" : "start", { from });
+    if (next === "paused") emit("pause", { from });
+    if (next === "stopped") emit("stop", { from });
+    if (state.autoPersist && core.key) { try { saveKey(core.key); } catch (e) {} }
+  }
+
+  function physics(dt){
+    const st = state, inst = st.inst, rest = st.rest, vel = st.vel, anchor = st.anchor;
+    const R = st.reactR, R2 = R * R;
+    const lim = st.softBounds ? st.BOUND * 2.2 : st.BOUND;
+    const ax0 = st.reactP[0], ay0 = st.reactP[1], az0 = st.reactP[2];
+    let touched = 0;
+
+    for (let i = 0; i < st.live; i++){
+      if (!isVisible(i)) continue;
+      const p3 = i * 3;
+      st.vac[p3] = rest[p3] - inst[i*STRIDE];
+      st.vac[p3+1] = rest[p3+1] - inst[i*STRIDE+1];
+      st.vac[p3+2] = rest[p3+2] - inst[i*STRIDE+2];
+    }
+
+    const ap = st.anchorPull * 0.8 * dt;
+    for (let i = 0; i < st.live; i++){
+      const o = i * STRIDE, p3 = i * 3;
+      if (!isVisible(i) || inst[o+25] < 0.5){ vel[p3] = vel[p3+1] = vel[p3+2] = 0; continue; }
+
+      const wt = inst[o+18] || 1, dens = inst[o+19], mag = inst[o+20];
+      const el = inst[o+22];
+      let fx = 0, fy = 0, fz = 0;
+
+      fx += (rest[p3] - inst[o]) * SPRING;
+      fy += (rest[p3+1] - inst[o+1]) * SPRING;
+      fz += (rest[p3+2] - inst[o+2]) * SPRING;
+
+      if (st.reactOn && inst[o+13] > 0.5){
+        const dx = inst[o] - ax0, dy = inst[o+1] - ay0, dz = inst[o+2] - az0;
+        const d2 = dx*dx + dy*dy + dz*dz;
+        if (d2 < R2){
+          const d = Math.sqrt(d2) || 1;
+          const f = (1 - d / R) * inst[o+14] * 6 * mag / d;
+          const sg = inst[o+13] < 2.5 ? 1 : -1;
+          fx += dx * f * sg; fy += dy * f * sg; fz += dz * f * sg;
+        }
+      }
+
+      if (st.vacuum > 0){
+        const vx = st.vac[p3], vy = st.vac[p3+1], vz = st.vac[p3+2];
+        const vl = Math.sqrt(vx*vx + vy*vy + vz*vz);
+        if (vl > 0.4){
+          const k = Math.min(1, vl / st.vacRange) * st.vacuum * 0.2 * inst[o+23];
+          for (let n = 0; n < 6; n++){
+            const j = st.nb[i*6+n];
+            if (j < 0 || !isVisible(j)) continue;
+            const tx = rest[p3] - inst[j*STRIDE], ty = rest[p3+1] - inst[j*STRIDE+1],
+                  tz = rest[p3+2] - inst[j*STRIDE+2];
+            const tl = Math.sqrt(tx*tx + ty*ty + tz*tz) || 1;
+            fx += tx / tl * k; fy += ty / tl * k; fz += tz / tl * k;
+          }
+        }
+      }
+
+      const damp = 1 - Math.min(0.6, dens * 0.1);
+      vel[p3]   = (vel[p3]   + fx / wt * dt) * damp;
+      vel[p3+1] = (vel[p3+1] + fy / wt * dt) * damp;
+      vel[p3+2] = (vel[p3+2] + fz / wt * dt) * damp;
+
+      inst[o]   += vel[p3] * dt;
+      inst[o+1] += vel[p3+1] * dt;
+      inst[o+2] += vel[p3+2] * dt;
+
+      for (let a = 0; a < 3; a++){
+        const v = inst[o+a];
+        if (v > lim){ inst[o+a] = lim; vel[p3+a] *= -el; }
+        else if (v < -lim){ inst[o+a] = -lim; vel[p3+a] *= -el; }
+      }
+
+      if (st.migrateEnabled){
+        const m = Math.min(1, dt * 12) / (wt * (1 + dens));
+        rest[p3]   += st.vac[p3] * m * 0.5;
+        rest[p3+1] += st.vac[p3+1] * m * 0.5;
+        rest[p3+2] += st.vac[p3+2] * m * 0.5;
+      }
+      if (ap > 0){
+        rest[p3]   += (anchor[p3]   - rest[p3])   * ap;
+        rest[p3+1] += (anchor[p3+1] - rest[p3+1]) * ap;
+        rest[p3+2] += (anchor[p3+2] - rest[p3+2]) * ap;
+      }
+      markDirty(i); touched++;
+    }
+
+    if (state.tracked.size){
+      for (const i of state.tracked){
+        if (!isVisible(i)) continue;
+        let h = state.hist.get(i);
+        if (!h){ h = []; state.hist.set(i, h); }
+        h.push(state.inst[i*STRIDE], state.inst[i*STRIDE+1], state.inst[i*STRIDE+2], state.clock);
+        if (h.length > HIST_LEN * 4) h.splice(0, h.length - HIST_LEN * 4);
+      }
+    }
+    if (touched) flushDirty();
+  }
+
+  function chooseTick(dtFrame){
+    if (state.physMode === "off") return null;
+    if (state.physMode === "fixed") return state.physFixed;
+    const fps = 1 / Math.max(0.0005, dtFrame);
+    let tick = state.physBase;
+    if (fps < state.physFloor)
+      tick = state.physBase * Math.min(state.physMaxStep / state.physBase, state.physFloor / Math.max(1, fps));
+    if (state.physMs > state.physBudget)
+      tick *= Math.min(2.5, state.physMs / Math.max(0.2, state.physBudget));
+    return Math.max(16, Math.min(state.physMaxStep, tick));
+  }
+
+  function rayFromClick(mx, my){
+    M4.mul(vp, proj, view);
+    M4.mul(mvp, vp, model);
+    M4.invert(inv, mvp);
+    const nx = (mx / vw) * 2 - 1, ny = 1 - (my / vh) * 2;
+    const a = M4.tp(inv, nx, ny, -1), b = M4.tp(inv, nx, ny, 1);
+    return { o: a, d: norm(sub(b, a)) };
+  }
+
+  function pick(mx, my){
+    const r = rayFromClick(mx, my);
+    const ox = r.o[0], oy = r.o[1], oz = r.o[2];
+    const dx = r.d[0], dy = r.d[1], dz = r.d[2];
+    const inst = state.inst;
+    let best = null, bestT = Infinity;
+    for (let i = 0; i < state.live; i++){
+      if (inst[i*STRIDE+26] < 0.5) continue;
+      const cz = inst[i*STRIDE+2];
+      if (-cz > state.maxDepth) continue;
+      const h = inst[i*STRIDE+6] * 0.5;
+      const cx = inst[i*STRIDE], cy = inst[i*STRIDE+1];
+      let tmin = -Infinity, tmax = Infinity, t1, t2, m;
+      if (dx > 1e-6 || dx < -1e-6){
+        t1 = (cx - h - ox) / dx; t2 = (cx + h - ox) / dx;
+        if (t1 > t2){ m = t1; t1 = t2; t2 = m; }
+        tmin = t1 > tmin ? t1 : tmin; tmax = t2 < tmax ? t2 : tmax;
+        if (tmin > tmax) continue;
+      } else if (ox < cx - h || ox > cx + h) continue;
+      if (dy > 1e-6 || dy < -1e-6){
+        t1 = (cy - h - oy) / dy; t2 = (cy + h - oy) / dy;
+        if (t1 > t2){ m = t1; t1 = t2; t2 = m; }
+        tmin = t1 > tmin ? t1 : tmin; tmax = t2 < tmax ? t2 : tmax;
+        if (tmin > tmax) continue;
+      } else if (oy < cy - h || oy > cy + h) continue;
+      if (dz > 1e-6 || dz < -1e-6){
+        t1 = (cz - h - oz) / dz; t2 = (cz + h - oz) / dz;
+        if (t1 > t2){ m = t1; t1 = t2; t2 = m; }
+        tmin = t1 > tmin ? t1 : tmin; tmax = t2 < tmax ? t2 : tmax;
+        if (tmin > tmax) continue;
+      } else if (oz < cz - h || oz > cz + h) continue;
+      if (tmax < 0) continue;
+      const t = tmin > 0 ? tmin : 0;
+      if (t < bestT){ bestT = t; best = i; }
+    }
+    return best;
+  }
+
+  function liveAnchor(cell){
+    let x = 0, y = 0, z = 0, n = 0;
+    for (let i = 0; i < state.live; i++){
+      if (!isVisible(i) || Math.floor(i / state.perCell) !== cell) continue;
+      x += state.rest[i*3]; y += state.rest[i*3+1]; z += state.rest[i*3+2]; n++;
+    }
+    if (!n) return [0, 0, 0];
+    return [x / n, y / n, z / n];
+  }
+
+  /* ---------- merge ---------- */
+  function mergeDots(list){
+    const srcList = [...new Set(list)].filter(i => i >= 0 && i < state.live && isVisible(i));
+    if (srcList.length < 2) return null;
+
+    let wsum = 0, sx = 0, sy = 0, sz = 0, sr = 0, sg = 0, sb = 0, size2 = 0, opacity = 0;
+    let heaviest = srcList[0], hw = -1, ramp = 0;
+    const acc = { amp:0, speed:0, persp:0, density:0, mag:0, refl:0, elast:0, vacMul:0 };
+
+    for (const i of srcList){
+      const o = i * STRIDE;
+      const w = Math.max(0.01, state.inst[o+18]);
+      wsum += w;
+      if (w > hw){ hw = w; heaviest = i; }
+      sx += state.inst[o] * w; sy += state.inst[o+1] * w; sz += state.inst[o+2] * w;
+      sr += state.inst[o+3] * w; sg += state.inst[o+4] * w; sb += state.inst[o+5] * w;
+      size2 += state.inst[o+6] * state.inst[o+6];
+      acc.amp += state.inst[o+10]; acc.speed += state.inst[o+11];
+      acc.persp += state.inst[o+15]; acc.density += state.inst[o+19];
+      acc.mag += state.inst[o+20]; acc.refl += state.inst[o+21];
+      acc.elast += state.inst[o+22]; acc.vacMul += state.inst[o+23];
+      if (state.inst[o+14] > ramp) ramp = state.inst[o+14];
+      if (state.inst[o+7] > opacity) opacity = state.inst[o+7];
+    }
+
+    const n = srcList.length;
+    const cx = sx / wsum, cy = sy / wsum, cz = sz / wsum;
+
+    /* free first so the free list has an index to hand back */
+    for (const i of srcList) freeIndex(i);
+
+    const idx = allocIndex();
+    if (idx < 0) return null;
+    const o = idx * STRIDE;
+    const gid = ++state.mergeSeq;
+
+    state.inst[o] = cx; state.inst[o+1] = cy; state.inst[o+2] = cz;
+    state.inst[o+3] = sr / wsum; state.inst[o+4] = sg / wsum; state.inst[o+5] = sb / wsum;
+    state.inst[o+6] = Math.min(12, Math.sqrt(size2) * 0.82);
+    state.inst[o+7] = Math.min(1, opacity + 0.05);
+    state.inst[o+8] = -1;
+    state.inst[o+9] = state.inst[heaviest*STRIDE+9];
+    state.inst[o+10] = acc.amp / n;
+    state.inst[o+11] = acc.speed / n;
+    state.inst[o+12] = (gid * 0.618) % 6.283;
+    state.inst[o+13] = state.inst[heaviest*STRIDE+13];
+    state.inst[o+14] = ramp;
+    state.inst[o+15] = acc.persp / n;
+    state.inst[o+16] = 0; state.inst[o+17] = 0;
+    state.inst[o+18] = Math.min(16, wsum);
+    state.inst[o+19] = acc.density / n;
+    state.inst[o+20] = acc.mag / n;
+    state.inst[o+21] = acc.refl / n;
+    state.inst[o+22] = acc.elast / n;
+    state.inst[o+23] = acc.vacMul / n;
+    state.inst[o+24] = 1; state.inst[o+25] = 1; state.inst[o+26] = 1;
+
+    state.rest[idx*3] = cx; state.rest[idx*3+1] = cy; state.rest[idx*3+2] = cz;
+    state.vel[idx*3] = 0; state.vel[idx*3+1] = 0; state.vel[idx*3+2] = 0;
+    state.anchor[idx*3] = cx; state.anchor[idx*3+1] = cy; state.anchor[idx*3+2] = cz;
+
+    state.group.set(idx, gid);
+    for (const i of srcList) state.group.set(i, gid);
+    state.index = null;
+
+    const record = { index: idx, group: gid, sources: srcList.slice() };
+    state.lastMerge = record;
+    flushDot(idx);
+    emit("merge", record);
+    return record;
+  }
+
+  function unmerge(record){
+    const rec = record || state.lastMerge;
+    if (!rec) return api;
+    if (rec.index < state.live && isVisible(rec.index)) freeIndex(rec.index);
+    for (const i of rec.sources){
+      if (i >= state.cap) continue;
+      const f = state.free.indexOf(i);
+      if (f >= 0) state.free.splice(f, 1);
+      state.inst[i*STRIDE+26] = 1;
+      state.inst[i*STRIDE+24] = 1;
+      state.inst[i*STRIDE+25] = 1;
+      flushDot(i);
+    }
+    state.index = null;
+    if (state.lastMerge === rec) state.lastMerge = null;
+    emit("unmerge", { group: rec.group, index: rec.index });
+    return api;
+  }
+
+  function mergeNear(i, radius){
+    if (i === null || i === undefined || !isVisible(i)) return null;
+    const r = radius || CELL_SIZE;
+    const cand = near(state.inst[i*STRIDE], state.inst[i*STRIDE+1], state.inst[i*STRIDE+2], r);
+    const list = [i];
+    for (const j of cand){
+      if (j === i) continue;
+      const dx = state.inst[j*STRIDE] - state.inst[i*STRIDE];
+      const dy = state.inst[j*STRIDE+1] - state.inst[i*STRIDE+1];
+      const dz = state.inst[j*STRIDE+2] - state.inst[i*STRIDE+2];
+      if (dx*dx + dy*dy + dz*dz <= r * r) list.push(j);
+    }
+    return mergeDots(list);
+  }
+
+  function mergeCell(cell, radius){
+    const c = liveAnchor(cell);
+    const r = radius || CELL_SIZE;
+    const list = [];
+    for (const j of near(c[0], c[1], c[2], r)){
+      const dx = state.inst[j*STRIDE] - c[0];
+      const dy = state.inst[j*STRIDE+1] - c[1];
+      const dz = state.inst[j*STRIDE+2] - c[2];
+      if (dx*dx + dy*dy + dz*dz <= r * r) list.push(j);
+    }
+    return mergeDots(list);
+  }
+
+  function cancelSchedule(){
+    if (state.schedTimer){ clearInterval(state.schedTimer); state.schedTimer = 0; }
+    return api;
+  }
+  function scheduleStart(o){
+    o = o || {};
+    cancelSchedule();
+    const delay = Math.max(8, o.delay !== undefined ? o.delay : 45);
+    const perTick = Math.max(1, o.perTick || 1);
+    const order = o.order || "radial";
+    const list = [];
+    for (let i = 0; i < state.live; i++) if (isVisible(i)) list.push(i);
+
+    if (order === "radial"){
+      const d2 = i => state.anchor[i*3]**2 + state.anchor[i*3+1]**2 + state.anchor[i*3+2]**2;
+      list.sort((a, b) => d2(a) - d2(b));
+    } else if (order === "reverse") list.reverse();
+    else if (order === "random"){
+      for (let i = list.length - 1; i > 0; i--){
+        const j = (Math.random() * (i + 1)) | 0;
+        const t = list[i]; list[i] = list[j]; list[j] = t;
+      }
+    }
+
+    let k = 0;
+    state.schedInfo = { total: list.length, done: 0, order, delay };
+    emit("schedulestart", { ...state.schedInfo });
+    state.schedTimer = setInterval(() => {
+      for (let c = 0; c < perTick && k < list.length; c++, k++){
+        const i = list[k];
+        state.inst[i*STRIDE+24] = 1;
+        state.inst[i*STRIDE+25] = 1;
+        markDirty(i);
+      }
+      flushDirty();
+      state.schedInfo.done = k;
+      emit("schedule", { ...state.schedInfo });
+      if (k >= list.length) cancelSchedule();
+    }, delay);
+    return api;
+  }
+
+  let lastHover = 0, dragging = false, px = 0, py = 0;
+
+  function pointerMove(e){
+    const now = performance.now();
+    const mx = e.offsetX * dpr, my = e.offsetY * dpr;
+    if (dragging){
+      const dx = e.offsetX - px, dy = e.offsetY - py;
+      cam.yaw -= dx * 0.006;
+      cam.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, cam.pitch - dy * 0.006));
+      px = e.offsetX; py = e.offsetY;
+      return;
+    }
+    if (state.reactSource === SRC.off || state.reactSource === SRC.custom) return;
+    if (now - lastHover < state.hoverThrottle) return;
+    lastHover = now;
+
+    const i = state.reactSource === SRC.pointer ? pick(mx, my) : state.selected;
+    if (i === null || i < 0){ state.reactOn = false; return; }
+    const cell = Math.floor(i / state.perCell);
+    state.reactOn = true;
+    state.reactP = state.reactSource === SRC.selected ? liveAnchor(cell)
+      : [state.inst[i*STRIDE], state.inst[i*STRIDE+1], state.inst[i*STRIDE+2]];
+    if (cell !== state.reactCell){
+      state.reactCell = cell;
+      if (now - state.lastReactEmit >= state.reactThrottle){
+        state.lastReactEmit = now;
+        emit("react", { cell, prev: null, reaction: state.inst[i*STRIDE+13], ramp: state.inst[i*STRIDE+14] });
+      }
+    }
+  }
+
+  canvas.addEventListener("pointerdown", e => {
+    dragging = true; px = e.offsetX; py = e.offsetY;
+    canvas.setPointerCapture(e.pointerId);
+    const hit = pick(e.offsetX * dpr, e.offsetY * dpr);
+    if (hit !== null){
+      if (e.shiftKey && state.selected !== null) state.multi.add(hit);
+      else { state.multi.clear(); state.selected = hit; }
+      emit("select", { cell: Math.floor(hit / state.perCell), index: hit, multi: state.multi.size });
+    } else if (!e.shiftKey) state.multi.clear();
+  });
+  canvas.addEventListener("pointermove", pointerMove);
+  canvas.addEventListener("pointerup", e => { dragging = false; canvas.releasePointerCapture(e.pointerId); });
+  canvas.addEventListener("pointerleave", () => { state.reactOn = false; state.reactCell = -1; emit("reactleave", {}); });
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    cam.dist = Math.max(30, Math.min(1800, cam.dist * (1 + Math.sign(e.deltaY) * 0.08)));
+  }, { passive: false });
+
+  const keys = new Set();
+  addEventListener("keydown", e => {
+    const k = e.key.toLowerCase();
+    keys.add(k);
+    if (k === "r"){ cam.yaw = 0.6; cam.pitch = -0.34; cam.dist = 330; }
+    if (k === "l") api.setLabels(!state.showLabels);
+    if (k === "m" && state.selected !== null) api.mergeSelection();
+    if (e.key === " "){ e.preventDefault(); state.life === "running" ? api.pause() : api.start(); }
+  });
+  addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
+
+  let frameMs = 0, fps = 0, lastHud = 0, frames = 0;
+  const hud = document.getElementById("hud");
+  const labelEl = document.getElementById("label");
+
+  function render(){
+    const t0 = performance.now();
+    gl.clearColor(0.027, 0.035, 0.05, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    buildView(); buildProj();
+
+    if (state.showWire && state.edges && cam.dist < state.wireDist){
+      gl.depthMask(true);
+      gl.useProgram(edgeProg);
+      gl.uniformMatrix4fv(ue.uModel, false, model);
+      gl.uniformMatrix4fv(ue.uView, false, view);
+      gl.uniformMatrix4fv(ue.uProj, false, proj);
+      gl.bindVertexArray(edgeVAO);
+      gl.drawArrays(gl.LINES, 0, state.edges * 2);
+      gl.bindVertexArray(null);
+    }
+
+    if (!atlasReady) uploadAtlas();
+
+    gl.useProgram(dotProg);
+    gl.uniformMatrix4fv(u.uModel, false, model);
+    gl.uniformMatrix4fv(u.uView, false, view);
+    gl.uniformMatrix4fv(u.uProj, false, proj);
+    gl.uniform3f(u.uReactP, state.reactP[0], state.reactP[1], state.reactP[2]);
+    gl.uniform1f(u.uClock, state.clock);
+    gl.uniform1f(u.uRunClock, state.runClock);
+    gl.uniform1f(u.uReactR, state.reactR);
+    gl.uniform1f(u.uPerspNear, state.perspNear);
+    gl.uniform1f(u.uPerspFar, state.perspFar);
+    gl.uniform1f(u.uSizeScale, state.sizeScale);
+    gl.uniform2f(u.uViewport, vw, vh);
+    gl.uniform1f(u.uPointScale, (vh / 2) / Math.tan(FOV / 2) * 0.05);
+    gl.uniform1f(u.uMaxDepth, state.maxDepth);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+    gl.uniform1i(u.uAtlas, 0);
+    gl.depthMask(false);
+    gl.bindVertexArray(dotVAO);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, state.live);
+    gl.bindVertexArray(null);
+    gl.depthMask(true);
+
+    drawOverlay();
+    updateLabel();
+    frameMs = performance.now() - t0;
+  }
+
+  function drawOverlay(){
+    if (!state.tracked.size && !state.multi.size) return;
+    const verts = [];
+    const push = (a, c) => { verts.push(a[0], a[1], a[2], c[0], c[1], c[2]); };
+    for (const i of state.tracked){
+      if (!isVisible(i)) continue;
+      const h = state.hist.get(i);
+      if (h && h.length >= 8){
+        for (let k = 0; k < h.length - 4; k += 4){
+          push([h[k], h[k+1], h[k+2]], [1, 0.62, 0.2]);
+          push([h[k+4], h[k+5], h[k+6]], [1, 0.62, 0.2]);
+        }
+      }
+      push([state.anchor[i*3], state.anchor[i*3+1], state.anchor[i*3+2]], [0.35, 1, 0.65]);
+      push([state.rest[i*3], state.rest[i*3+1], state.rest[i*3+2]], [0.25, 0.7, 1]);
+    }
+    for (const i of state.multi){
+      if (!isVisible(i)) continue;
+      push([state.inst[i*STRIDE], state.inst[i*STRIDE+1], state.inst[i*STRIDE+2]], [1, 1, 0.4]);
+    }
+    if (!verts.length) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, overBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+    gl.useProgram(overProg);
+    gl.uniformMatrix4fv(uo.uModel, false, model);
+    gl.uniformMatrix4fv(uo.uView, false, view);
+    gl.uniformMatrix4fv(uo.uProj, false, proj);
+    gl.bindVertexArray(overVAO);
+    gl.drawArrays(gl.LINES, 0, verts.length / 6);
+    gl.bindVertexArray(null);
+  }
+
+  function updateLabel(){
+    if (state.selected === null || !state.showLabels){ labelEl.style.display = "none"; return; }
+    M4.mul(vp, proj, view);
+    const i = state.selected;
+    const w = M4.tp(vp, state.inst[i*STRIDE], state.inst[i*STRIDE+1], state.inst[i*STRIDE+2]);
+    if (w[3] <= 0.1){ labelEl.style.display = "none"; return; }
+    labelEl.style.display = "block";
+    labelEl.style.left = ((w[0]/w[3] * 0.5 + 0.5) * canvas.clientWidth) + "px";
+    labelEl.style.top = ((0.5 - w[1]/w[3] * 0.5) * canvas.clientHeight) + "px";
+    labelEl.textContent = "cell " + Math.floor(i / state.perCell) + " · #" + i +
+      " · w" + state.inst[i*STRIDE+18].toFixed(1) +
+      (state.group.has(i) ? " · g" + state.group.get(i) : "");
+  }
+
+  function countRunning(){
+    let n = 0;
+    for (let i = 0; i < state.live; i++) if (isVisible(i) && state.inst[i*STRIDE+25] > 0.5) n++;
+    return n;
+  }
+  function countVisible(){
+    let n = 0;
+    for (let i = 0; i < state.live; i++) if (isVisible(i)) n++;
+    return n;
+  }
+
+  function hudTick(){
+    hud.textContent =
+      "life     " + state.life + "\n" +
+      "fps      " + fps.toFixed(0) + "\n" +
+      "cpu draw " + frameMs.toFixed(2) + " ms\n" +
+      "dots     " + countVisible() + " / " + state.dots + "\n" +
+      "running  " + countRunning() + "\n" +
+      "merged   " + state.group.size + "\n" +
+      "dirty    " + (state.dirtyMax < 0 ? 0 : state.dirtyMax - state.dirtyMin + 1) + "\n" +
+      "phys ms  " + state.physMs.toFixed(2) + " / tick " + state.physLast.toFixed(1);
+  }
+
+  function frame(now){
+    if (!core.mounted) return;
+    core.raf = requestAnimationFrame(frame);
+    const dt = Math.min((now - core.last) / 1000, MAXF);
+    core.last = now;
+
+    const pan = (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0);
+    const strafe = (keys.has("d") ? 1 : 0) - (keys.has("a") ? 1 : 0);
+    if (pan || strafe){
+      const sp = state.moveSpeed * dt;
+      cam.dist = Math.max(30, Math.min(1800, cam.dist - pan * sp));
+      cam.yaw += strafe * dt * 0.9;
+    }
+
+    if (state.life === "running"){
+      core.acc += dt;
+      state.clock += dt;
+      state.runClock += dt;
+      let g = 0;
+      while (core.acc >= 1/120 && g++ < 8){ state.prev = { ...cam }; core.acc -= 1/120; }
+
+      const tick = chooseTick(dt);
+      if (tick){
+        state.physAcc += dt * 1000;
+        let h = 0;
+        while (state.physAcc >= tick && h++ < 4){
+          const pt = performance.now();
+          physics(tick / 1000);
+          state.physMs = state.physMs * 0.85 + (performance.now() - pt) * 0.15;
+          state.physLast = tick;
+          state.physAcc -= tick;
+        }
+      }
+    }
+
+    if (state.reactSource === SRC.selected && state.selected !== null)
+      state.reactP = liveAnchor(Math.floor(state.selected / state.perCell));
+
+    render();
+
+    frames++;
+    if (frames >= 20){
+      const t = performance.now();
+      fps = 1000 / Math.max(0.01, (t - lastHud) / frames);
+      lastHud = t; frames = 0; hudTick();
+    }
+  }
+
+  function releaseSlot(i){
+    const s = state.inst[i*STRIDE+8];
+    if (s >= 0){ slotUsers[s].delete(i); state.inst[i*STRIDE+8] = -1; }
+  }
+  function allocSlot(exclude){
+    for (let s = 0; s < MAX_SLOTS; s++)
+      if (slotUsers[s].size === 0){ slotStamp[s] = ++slotClock; return s; }
+    let victim = 0;
+    for (let s = 1; s < MAX_SLOTS; s++) if (slotStamp[s] < slotStamp[victim]) victim = s;
+    for (const i of [...slotUsers[victim]]) if (i !== exclude) releaseSlot(i);
+    slotUsers[victim].clear(); core.slotSrc[victim] = null;
+    slotStamp[victim] = ++slotClock;
+    return victim;
+  }
+  function uploadSlot(slot, img){
+    const cx = (slot % CELLS) * CELL, cy = Math.floor(slot / CELLS) * CELL;
+    const k = Math.min(CELL / img.width, CELL / img.height);
+    const w = img.width * k, h = img.height * k;
+    atlasCtx.clearRect(cx, cy, CELL, CELL);
+    atlasCtx.drawImage(img, cx + (CELL - w) / 2, cy + (CELL - h) / 2, w, h);
+    uploadAtlas();
+  }
+
+  function dotSnapshot(i){
+    const o = i * STRIDE, p3 = i * 3;
+    const slot = state.inst[o+8];
+    return {
+      i, started: state.inst[o+24], running: state.inst[o+25], visible: state.inst[o+26],
+      pos: [state.inst[o], state.inst[o+1], state.inst[o+2]],
+      color: [state.inst[o+3], state.inst[o+4], state.inst[o+5]],
+      size: state.inst[o+6], opacity: state.inst[o+7], slot,
+      beh: state.inst[o+9], amp: state.inst[o+10], speed: state.inst[o+11],
+      phase: state.inst[o+12], react: state.inst[o+13], ramp: state.inst[o+14],
+      persp: state.inst[o+15], shift: [state.inst[o+16], state.inst[o+17]],
+      weight: state.inst[o+18], density: state.inst[o+19], mag: state.inst[o+20],
+      refl: state.inst[o+21], elast: state.inst[o+22], vacMul: state.inst[o+23],
+      group: state.group.has(i) ? state.group.get(i) : 0,
+      rest: [state.rest[p3], state.rest[p3+1], state.rest[p3+2]],
+      vel: [state.vel[p3], state.vel[p3+1], state.vel[p3+2]],
+      anchor: [state.anchor[p3], state.anchor[p3+1], state.anchor[p3+2]],
+      image: slot >= 0 ? core.slotSrc[slot] : null
+    };
+  }
+  function applyDot(i, d){
+    const o = i * STRIDE, p3 = i * 3;
+    const set = (k, v) => { if (v !== undefined) state.inst[o+k] = v; };
+    if (d.pos) state.inst.set(d.pos, o);
+    if (d.color) state.inst.set(d.color, o+3);
+    set(6, d.size); set(7, d.opacity);
+    set(9, d.beh); set(10, d.amp); set(11, d.speed); set(12, d.phase);
+    set(13, d.react); set(14, d.ramp); set(15, d.persp);
+    if (d.shift) state.inst.set(d.shift, o+16);
+    set(18, d.weight); set(19, d.density); set(20, d.mag);
+    set(21, d.refl); set(22, d.elast); set(23, d.vacMul);
+    set(24, d.started); set(25, d.running); set(26, d.visible);
+    if (d.rest) state.rest.set(d.rest, p3);
+    if (d.vel) state.vel.set(d.vel, p3);
+    if (d.anchor) state.anchor.set(d.anchor, p3);
+    if (d.group !== undefined && d.group !== 0) state.group.set(i, d.group);
+    if (d.image && d.slot !== undefined){
+      const img = new Image();
+      img.onload = () => {
+        let s = state.inst[o+8];
+        if (s < 0) s = allocSlot(i);
+        uploadSlot(s, img); slotUsers[s].add(i); core.slotSrc[s] = d.image;
+        state.inst[o+8] = s; flushDot(i);
+      };
+      img.src = d.image;
+    }
+    flushDot(i);
+    emit("dotchange", { index: i });
+  }
+
+  function snapshot(){
+    const dots = [];
+    for (let i = 0; i < state.live; i++) dots.push(dotSnapshot(i));
+    return {
+      format: MATRIX_FORMAT, version: MATRIX_VERSION,
+      savedAt: new Date().toISOString(),
+      life: state.life, clock: state.clock, runClock: state.runClock, seed: state.seed,
+      density: state.density, live: state.live, maxDepth: state.maxDepth,
+      moveSpeed: state.moveSpeed, sizeScale: state.sizeScale,
+      cam: { ...cam }, reactR: state.reactR, reactSource: state.reactSource,
+      hoverThrottle: state.hoverThrottle, reactThrottle: state.reactThrottle,
+      perspMode: state.perspMode, perspNear: state.perspNear, perspFar: state.perspFar,
+      physMode: state.physMode, physFloor: state.physFloor,
+      physMaxStep: state.physMaxStep, physBudget: state.physBudget,
+      migrate: state.migrateEnabled, softBounds: state.softBounds,
+      anchorPull: state.anchorPull, vacuum: state.vacuum, vacRange: state.vacRange,
+      wireDist: state.wireDist,
+      key: core.key, weight: core.weight, pin: core.pinLevel, dots
+    };
+  }
+
+  function restore(d){
+    if (d.format !== MATRIX_FORMAT) throw new Error("not a CoolCore matrix scene");
+    if ((d.version | 0) > MATRIX_VERSION) throw new Error("scene is newer than this build");
+    buildScene(d.density || state.density);
+
+    const st = state;
+    if (d.live !== undefined) st.live = Math.min(st.cap, d.live);
+    if (d.maxDepth !== undefined) st.maxDepth = d.maxDepth;
+    if (d.moveSpeed !== undefined) st.moveSpeed = d.moveSpeed;
+    if (d.sizeScale !== undefined) st.sizeScale = d.sizeScale;
+    if (d.seed !== undefined) st.seed = d.seed;
+    if (d.cam) Object.assign(cam, d.cam);
+    if (d.reactR !== undefined) st.reactR = d.reactR;
+    if (d.reactSource !== undefined) st.reactSource = d.reactSource;
+    if (d.hoverThrottle !== undefined) st.hoverThrottle = d.hoverThrottle;
+    if (d.reactThrottle !== undefined) st.reactThrottle = d.reactThrottle;
+    if (d.perspMode !== undefined) st.perspMode = d.perspMode;
+    if (d.perspNear !== undefined) st.perspNear = d.perspNear;
+    if (d.perspFar !== undefined) st.perspFar = d.perspFar;
+    if (d.physMode) st.physMode = d.physMode;
+    if (d.physFloor !== undefined) st.physFloor = d.physFloor;
+    if (d.physMaxStep !== undefined) st.physMaxStep = d.physMaxStep;
+    if (d.physBudget !== undefined) st.physBudget = d.physBudget;
+    if (d.migrate !== undefined) st.migrateEnabled = d.migrate;
+    if (d.softBounds !== undefined) st.softBounds = d.softBounds;
+    if (d.anchorPull !== undefined) st.anchorPull = d.anchorPull;
+    if (d.vacuum !== undefined) st.vacuum = d.vacuum;
+    if (d.vacRange !== undefined) st.vacRange = d.vacRange;
+    if (d.wireDist !== undefined) st.wireDist = d.wireDist;
+    if (d.key !== undefined) core.key = d.key;
+    if (d.weight !== undefined) core.weight = d.weight;
+
+    if (Array.isArray(d.dots)){
+      const n = Math.min(d.dots.length, st.live);
+      for (let i = 0; i < n; i++) applyDot(i, d.dots[i]);
+    }
+    if (d.clock !== undefined) st.clock = d.clock;
+    if (d.runClock !== undefined) st.runClock = d.runClock;
+
+    st.free.length = 0;
+    for (let i = 0; i < st.live; i++) if (!isVisible(i)) st.free.push(i);
+
+    st.life = "idle";
+    setLife(d.life === "running" ? "running" : "stopped", "restore");
+    emit("change", { kind: "import" });
+  }
+
+  function listPrefixed(p){
+    const out = [];
+    for (let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if (k && k.startsWith(p) && !k.endsWith(".meta")) out.push(k.slice(p.length));
+    }
+    return out.sort();
+  }
+
+  function writeChunks(prefix, data){
+    const dots = data.dots;
+    const count = Math.ceil(dots.length / CHUNK);
+    const meta = { ...data, dots: null, chunks: count, chunkSize: CHUNK };
+    localStorage.setItem(prefix + ".meta", JSON.stringify(meta));
+    for (let c = 0; c < count; c++){
+      localStorage.setItem(prefix + ".c" + c, JSON.stringify(dots.slice(c * CHUNK, (c + 1) * CHUNK)));
+    }
+  }
+  function readChunks(prefix){
+    const rawMeta = localStorage.getItem(prefix + ".meta");
+    if (!rawMeta) return null;
+    const meta = JSON.parse(rawMeta);
+    const dots = [];
+    for (let c = 0; c < meta.chunks; c++){
+      const part = localStorage.getItem(prefix + ".c" + c);
+      if (part) for (const d of JSON.parse(part)) dots.push(d);
+    }
+    meta.dots = dots;
+    return meta;
+  }
+  function clearChunks(prefix){
+    const meta = localStorage.getItem(prefix + ".meta");
+    if (meta){
+      try {
+        const m = JSON.parse(meta);
+        for (let c = 0; c < m.chunks; c++) localStorage.removeItem(prefix + ".c" + c);
+      } catch (e) {}
+    }
+    localStorage.removeItem(prefix + ".meta");
+  }
+
+  function saveSlot(name){
+    const p = SLOT_PREFIX + name;
+    clearChunks(p);
+    writeChunks(p, snapshot());
+    emit("save", { slot: name });
+    return api;
+  }
+  function loadSlot(name){
+    const d = readChunks(SLOT_PREFIX + name);
+    if (!d) throw new Error("no such slot");
+    restore(d);
+    emit("load", { slot: name });
+    return api;
+  }
+  function deleteSlot(name){ clearChunks(SLOT_PREFIX + name); return api; }
+
+  function saveKey(name){
+    const n = name || core.key;
+    if (!n) throw new Error("no key");
+    core.key = n;
+    const p = KEY_PREFIX + n;
+    clearChunks(p);
+    writeChunks(p, snapshot());
+    emit("keysave", { key: n });
+    return api;
+  }
+  function loadKey(name){
+    const d = readChunks(KEY_PREFIX + name);
+    if (!d) throw new Error("no such key");
+    core.key = name;
+    restore(d);
+    emit("keyload", { key: name });
+    return api;
+  }
+  function deleteKey(name){ clearChunks(KEY_PREFIX + name); return api; }
+
+  function download(name, text){
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  const api = {
+    version: "12.0.0",
+    canvas, gl, state, core,
+
+    start(why){ if (state.life !== "running") setLife("running", why || "api"); return api; },
+    pause(){ if (state.life === "running") setLife("paused", "api"); return api; },
+    resume(){ if (state.life === "paused") setLife("running", "resume"); return api; },
+    stop(){ if (state.life !== "stopped") setLife("stopped", "api"); return api; },
+    isRunning(){ return state.life === "running"; },
+    getLife(){ return state.life; },
+
+    startDot(i){
+      if (!(i >= 0 && i < state.live) || !isVisible(i)) return api;
+      state.inst[i*STRIDE+24] = 1; state.inst[i*STRIDE+25] = 1;
+      flushDot(i); emit("dotstart", { index: i });
+      return api;
+    },
+    stopDot(i){
+      if (!(i >= 0 && i < state.live) || !isVisible(i)) return api;
+      state.inst[i*STRIDE+25] = 0;
+      flushDot(i); emit("dotstop", { index: i });
+      return api;
+    },
+    isDotStarted(i){ return isVisible(i) && state.inst[i*STRIDE+24] > 0.5; },
+    isDotRunning(i){ return isVisible(i) && state.inst[i*STRIDE+25] > 0.5; },
+    startAll(){
+      for (let i = 0; i < state.live; i++){
+        if (!isVisible(i)) continue;
+        state.inst[i*STRIDE+24] = 1; state.inst[i*STRIDE+25] = 1;
+      }
+      state.dirtyMin = 0; state.dirtyMax = state.live - 1; flushDirty();
+      return api;
+    },
+    stopAll(){
+      for (let i = 0; i < state.live; i++) state.inst[i*STRIDE+25] = 0;
+      state.dirtyMin = 0; state.dirtyMax = state.live - 1; flushDirty();
+      return api;
+    },
+    runningCount: countRunning,
+    visibleCount: countVisible,
+
+    setAttr(i, attrs){
+      if (!(i >= 0 && i < state.live)) return api;
+      const o = i * STRIDE;
+      const a = attrs || {};
+      const map = { size:6, opacity:7, beh:9, amp:10, speed:11, phase:12,
+        react:13, ramp:14, persp:15, weight:18, density:19, mag:20,
+        refl:21, elast:22, vacMul:23 };
+      for (const k in map) if (a[k] !== undefined) state.inst[o + map[k]] = a[k];
+      if (a.shiftX !== undefined) state.inst[o+16] = a.shiftX;
+      if (a.shiftY !== undefined) state.inst[o+17] = a.shiftY;
+      if (a.color) state.inst.set(a.color, o+3);
+      if (a.behavior !== undefined && BEH[a.behavior] !== undefined) state.inst[o+9] = BEH[a.behavior];
+      if (a.reaction !== undefined && REA[a.reaction] !== undefined) state.inst[o+13] = REA[a.reaction];
+      flushDot(i);
+      return api;
+    },
+    getAttr(i){
+      const o = i * STRIDE;
+      return { size: state.inst[o+6], opacity: state.inst[o+7], beh: state.inst[o+9],
+        amp: state.inst[o+10], speed: state.inst[o+11], react: state.inst[o+13],
+        ramp: state.inst[o+14], persp: state.inst[o+15], weight: state.inst[o+18],
+        density: state.inst[o+19], mag: state.inst[o+20], refl: state.inst[o+21],
+        elast: state.inst[o+22], vacMul: state.inst[o+23] };
+    },
+    setSize(i, v){
+      if (!(i >= 0 && i < state.live)) return api;
+      state.inst[i*STRIDE+6] = Math.max(0.2, Math.min(24, +v));
+      flushDot(i);
+      return api;
+    },
+    setSizeRatio(i, ratio){ return api.setSize(i, state.baseSize * Math.max(0.1, +ratio)); },
+    sizeOf(i){ return state.inst[i*STRIDE+6]; },
+    setSizeScale(m){ state.sizeScale = Math.max(0.05, Math.min(6, +m)); return api; },
+    getSizeScale(){ return state.sizeScale; },
+    paintSize(from, to, v){
+      const a = Math.max(0, from | 0), b = Math.min(state.live, to | 0);
+      for (let i = a; i < b; i++){
+        if (!isVisible(i)) continue;
+        state.inst[i*STRIDE+6] = Math.max(0.2, Math.min(24, +v));
+      }
+      state.dirtyMin = a; state.dirtyMax = b - 1; flushDirty();
+      return api;
+    },
+
+    merge: mergeDots,
+    mergeSelection(){
+      const list = [...state.multi];
+      if (state.selected !== null) list.push(state.selected);
+      const r = mergeDots(list);
+      if (r){ state.multi.clear(); state.selected = r.index; emit("select", { index: r.index, cell: 0 }); }
+      return r;
+    },
+    mergeNear, mergeCell, unmerge,
+    unmergeLast(){ return unmerge(state.lastMerge); },
+    groupOf(i){ return state.group.get(i) || 0; },
+    near(x, y, z, r){ return near(x, y, z, r); },
+
+    scheduleStart, cancelSchedule,
+    scheduleInfo(){ return state.schedInfo; },
+
+    saveDot(i){ return dotSnapshot(i); },
+    loadDot(i, d){ applyDot(i, d); return api; },
+    saveDots(){ const a = []; for (let i = 0; i < state.live; i++) a.push(dotSnapshot(i)); return a; },
+    loadDots(list){
+      const n = Math.min(list.length, state.live);
+      for (let i = 0; i < n; i++) applyDot(i, list[i]);
+      return api;
+    },
+
+    saveState: snapshot,
+    saveStateJSON(){ return JSON.stringify(snapshot(), null, 1); },
+    loadState(d){ restore(typeof d === "string" ? JSON.parse(d) : d); return api; },
+    downloadState(name){
+      download(name || ("coolcore-" + Date.now() + ".json"), JSON.stringify(snapshot()));
+      emit("save", { file: true });
+      return api;
+    },
+    loadStateFile(file){
+      const r = new FileReader();
+      r.onload = ev => { try { api.loadState(ev.target.result); emit("load", { file: true }); }
+                         catch (e) { emit("error", { error: String(e) }); } };
+      r.readAsText(file);
+      return api;
+    },
+    saveSlot, loadSlot, deleteSlot, listSlots(){ return listPrefixed(SLOT_PREFIX); },
+    saveKey, loadKey, deleteKey, listKeys(){ return listPrefixed(KEY_PREFIX); },
+    setAutoPersist(on){ state.autoPersist = !!on; return api; },
+
+    setDensity(n){ buildScene(n); return api; },
+    getDensity(){ return state.density; },
+    setSeed(n){ state.seed = n | 0; return api; },
+    setDeterministic(on){
+      state.physMode = on ? "fixed" : "adaptive";
+      if (on) state.physAcc = 0;
+      return api;
+    },
+    setMaxDepth(v){ state.maxDepth = Math.max(0, +v); return api; },
+    setMoveSpeed(v){ state.moveSpeed = Math.max(1, +v); return api; },
+    setWireDist(v){ state.wireDist = Math.max(0, +v); return api; },
+    setAnchorPull(v){ state.anchorPull = Math.max(0, +v); return api; },
+    setVacuum(v){ state.vacuum = Math.max(0, +v); return api; },
+    setVacRange(v){ state.vacRange = Math.max(1, +v); return api; },
+    setMigrate(on){ state.migrateEnabled = !!on; return api; },
+    setSoftBounds(on){ state.softBounds = !!on; return api; },
+    setPhysMode(m){ state.physMode = m; return api; },
+    setPhysFloor(v){ state.physFloor = Math.max(5, +v); return api; },
+    setPhysMaxStep(v){ state.physMaxStep = Math.max(16, +v); return api; },
+    setPhysBudget(v){ state.physBudget = Math.max(0.2, +v); return api; },
+    setReactR(v){ state.reactR = Math.max(1, +v); return api; },
+    setReactSource(s){ state.reactSource = SRC[s] !== undefined ? SRC[s] : +s; return api; },
+    setHoverThrottle(ms){ state.hoverThrottle = Math.max(0, +ms); return api; },
+    setReactThrottle(ms){ state.reactThrottle = Math.max(0, +ms); return api; },
+    setReactPoint(x, y, z){
+      state.reactP = [x, y, z]; state.reactOn = true; state.reactSource = SRC.custom;
+      return api;
+    },
+    setPerspMode(on){ state.perspMode = !!on; return api; },
+    setPerspRange(near, far){
+      state.perspNear = Math.max(1, +near); state.perspFar = Math.max(state.perspNear + 1, +far);
+      return api;
+    },
+    setLabels(on){ state.showLabels = !!on; return api; },
+    setWire(on){ state.showWire = !!on; return api; },
+
+    resetRest(cell){
+      const from = cell === undefined || cell === null ? 0 : cell * state.perCell;
+      const to = cell === undefined || cell === null ? state.live : from + state.perCell;
+      for (let i = from; i < to; i++){
+        state.rest[i*3] = state.anchor[i*3];
+        state.rest[i*3+1] = state.anchor[i*3+1];
+        state.rest[i*3+2] = state.anchor[i*3+2];
+        state.vel[i*3] = state.vel[i*3+1] = state.vel[i*3+2] = 0;
+      }
+      emit("reset", { cell: cell === undefined ? null : cell });
+      return api;
+    },
+    resetCamera(){ cam.yaw = 0.6; cam.pitch = -0.34; cam.dist = 330; return api; },
+
+    getAnchor(i){ return [state.anchor[i*3], state.anchor[i*3+1], state.anchor[i*3+2]]; },
+    getDrift(i){
+      return Math.hypot(state.rest[i*3] - state.anchor[i*3],
+        state.rest[i*3+1] - state.anchor[i*3+1],
+        state.rest[i*3+2] - state.anchor[i*3+2]);
+    },
+    maxDrift(){
+      let m = 0;
+      for (let i = 0; i < state.live; i++) if (isVisible(i)) m = Math.max(m, api.getDrift(i));
+      return m;
+    },
+
+    track(i){ if (state.tracked.size < TRACK_CAP && isVisible(i)) state.tracked.add(i); return api; },
+    untrack(i){ state.tracked.delete(i); state.hist.delete(i); return api; },
+    clearTracks(){ state.tracked.clear(); state.hist.clear(); return api; },
+
+    historyJSON(){
+      const rec = [];
+      for (const [i, h] of state.hist){
+        const frames = [];
+        for (let k = 0; k < h.length; k += 4)
+          frames.push({ p: [h[k], h[k+1], h[k+2]], t: h[k+3] });
+        rec.push({ index: i, anchor: api.getAnchor(i), drift: api.getDrift(i), frames });
+      }
+      return { format: HISTORY_FORMAT, version: HISTORY_VERSION, dots: rec };
+    },
+
+    setKey(k){ core.key = k; return api; },
+    getKey(){ return core.key; },
+    setWeight(w){ core.weight = Math.max(0, +w); if (core.poolEntry) core.poolEntry.weight = core.weight; return api; },
+    pin(level){ core.pinLevel = level === "soft" ? 1 : 2; if (core.poolEntry) core.poolEntry.pinned = core.pinLevel; return api; },
+    unpin(){ core.pinLevel = 0; if (core.poolEntry) core.poolEntry.pinned = 0; return api; },
+    stats(){
+      return { fps, ms: frameMs, dots: countVisible(), running: countRunning(),
+        life: state.life, drift: api.maxDrift(), physMs: state.physMs, merged: state.group.size };
+    },
+    on, off,
+
+    destroy(){
+      core.mounted = false;
+      cancelAnimationFrame(core.raf);
+      cancelSchedule();
+      ro.disconnect();
+      const e = pool.entries.indexOf(core.poolEntry);
+      if (e >= 0) pool.entries.splice(e, 1);
+      canvas.remove();
+    }
+  };
+
+  core.poolEntry = { api, weight: 1, pinned: 0, clock: ++pool.clock };
+  pool.entries.push(core.poolEntry);
+
+  buildScene(state.density);
+  buildView(); buildProj();
+  core.last = performance.now();
+  hudTick();
+  core.raf = requestAnimationFrame(frame);
+
+  if (opts.autostart) api.start("boot");
+  return api;
+}
+
+function bridge(){
+  addEventListener("message", async e => {
+    const d = e.data;
+    if (!d || d.type !== "coolcore:cmd" || !d.method) return;
+    const target = window.scene;
+    const reply = payload => { try { e.source.postMessage({ type: "coolcore:reply", id: d.id, ...payload }, "*"); } catch (x) {} };
+    if (!target) return reply({ error: "no instance" });
+    if (typeof target[d.method] !== "function") return reply({ error: "no method " + d.method });
+    try { reply({ result: await target[d.method].apply(target, d.args || []) }); }
+    catch (err) { reply({ error: String(err) }); }
+  });
+}
+
+return { createInstance, mount: createInstance, version: "12.0.0", bridge };
+})();
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="label"></div>
+<div id="hud"></div>
+<div id="panel">
+  <h2>Lifecycle</h2>
+  <div class="row">
+    <button id="bStart">Start</button>
+    <button id="bPause">Pause</button>
+    <button id="bStop">Stop</button>
+  </div>
+  <div class="row"><button id="bSave">Save state</button><button id="bLoad">Load state</button></div>
+  <div class="row"><select id="slotSel"><option value="">— slot —</option></select></div>
+  <div class="row">
+    <button id="bSlotSave">Save slot</button>
+    <button id="bSlotLoad">Load slot</button>
+    <button id="bSlotDel">Del</button>
+  </div>
+  <div class="row"><button id="bFileSave">Download .json</button><button id="bFileLoad">Load file</button></div>
+  <input id="fileIn" type="file" accept=".json,application/json" hidden>
+
+  <div class="sub">Schedule</div>
+  <div class="row"><span class="out">delay</span><input id="schedDelay" type="range" min="8" max="300" value="45"><span id="schedOut" class="out">45</span></div>
+  <div class="row"><select id="schedOrder">
+    <option value="radial">radial</option><option value="index">index</option>
+    <option value="reverse">reverse</option><option value="random">random</option>
+  </select></div>
+  <div class="row"><button id="bSched">Stagger start</button><button id="bSchedCancel">Cancel</button></div>
+
+  <div class="sub">Selected dot</div>
+  <div class="row"><span id="selOut" class="out">none</span><span id="multiOut" class="out">0</span></div>
+  <div class="row">
+    <button id="dStart">Start</button>
+    <button id="dStop">Stop</button>
+    <button id="dSave">Save</button>
+    <button id="dLoad">Load</button>
+  </div>
+  <div class="row"><span class="out">size</span><input id="sizeIn" type="range" min="10" max="400" value="100"><span id="sizeOut" class="out">1.0</span></div>
+
+  <div class="sub">Combine</div>
+  <div class="row"><button id="bMerge">Merge</button><button id="bUnmerge">Unmerge</button></div>
+  <div class="row"><button id="bMergeNear">Merge near</button><button id="bMergeCell">Merge cell</button></div>
+
+  <div class="sub">Scene</div>
+  <div class="row"><select id="density">
+    <option value="10">10³</option><option value="14" selected>14³</option>
+    <option value="18">18³</option><option value="20">20³</option>
+  </select></div>
+  <div class="row"><span class="out">depth</span><input id="maxDepth" type="range" min="0" max="2000" value="2000"><span id="depthOut" class="out">2000</span></div>
+  <div class="row"><span class="out">speed</span><input id="moveSpeed" type="range" min="10" max="400" value="120"><span id="speedOut" class="out">120</span></div>
+  <div class="row"><span class="out">anchor</span><input id="anchorPull" type="range" min="0" max="100" value="0"><span id="anchorOut" class="out">0%</span></div>
+  <div class="row"><span class="out">vacuum</span><input id="vacuum" type="range" min="0" max="200" value="0"><span id="vacOut" class="out">0</span></div>
+  <div class="row"><button id="bReset">Reset rest</button><button id="bCam">Reset cam</button></div>
+
+  <div class="sub">Key</div>
+  <div class="row"><input id="keyIn" type="text" placeholder="key name"><button id="bKeySave">Save</button><button id="bKeyLoad">Load</button></div>
+</div>
+
+<script>
+(function(){
+  var stage = document.getElementById("stage");
+  var scene = null;
+
+  function wire(){
+    var $ = function(id){ return document.getElementById(id); };
+
+    $("bStart").onclick = function(){ scene.start("panel"); };
+    $("bPause").onclick = function(){ scene.isRunning() ? scene.pause() : scene.resume(); };
+    $("bStop").onclick = function(){ scene.stop(); };
+    $("bSave").onclick = function(){ scene.downloadState("coolcore-" + Date.now() + ".json"); };
+    $("bFileSave").onclick = function(){ scene.downloadState("coolcore-" + Date.now() + ".json"); };
+    $("bLoad").onclick = function(){ $("fileIn").click(); };
+    $("bFileLoad").onclick = function(){ $("fileIn").click(); };
+    $("fileIn").onchange = function(e){
+      if (e.target.files[0]) scene.loadStateFile(e.target.files[0]);
+      e.target.value = "";
+    };
+
+    var slotSel = $("slotSel");
+    function refreshSlots(){
+      slotSel.innerHTML = '<option value="">— slot —</option>';
+      scene.listSlots().forEach(function(s){
+        var o = document.createElement("option");
+        o.value = s; o.textContent = s; slotSel.appendChild(o);
+      });
+    }
+    refreshSlots();
+    $("bSlotSave").onclick = function(){
+      var n = prompt("slot name", "scene-" + Date.now());
+      if (!n) return;
+      try { scene.saveSlot(n); refreshSlots(); }
+      catch (e) { alert("save failed: " + e.message); }
+    };
+    $("bSlotLoad").onclick = function(){ if (slotSel.value) scene.loadSlot(slotSel.value); };
+    $("bSlotDel").onclick = function(){ if (slotSel.value){ scene.deleteSlot(slotSel.value); refreshSlots(); } };
+
+    $("schedDelay").oninput = function(e){ $("schedOut").textContent = e.target.value; };
+    $("bSched").onclick = function(){
+      scene.scheduleStart({ delay: +$("schedDelay").value, order: $("schedOrder").value, perTick: 1 });
+    };
+    $("bSchedCancel").onclick = function(){ scene.cancelSchedule(); };
+
+    $("dStart").onclick = function(){ if (scene.state.selected !== null) scene.startDot(scene.state.selected); };
+    $("dStop").onclick = function(){ if (scene.state.selected !== null) scene.stopDot(scene.state.selected); };
+    $("dSave").onclick = function(){
+      if (scene.state.selected === null) return;
+      window.__dotClip = scene.saveDot(scene.state.selected);
+      $("selOut").textContent = "saved";
+    };
+    $("dLoad").onclick = function(){
+      if (scene.state.selected === null || !window.__dotClip) return;
+      scene.loadDot(scene.state.selected, window.__dotClip);
+    };
+    $("sizeIn").oninput = function(e){
+      if (scene.state.selected === null) return;
+      var r = +e.target.value / 100;
+      scene.setSizeRatio(scene.state.selected, r);
+      $("sizeOut").textContent = r.toFixed(1);
+    };
+    $("bMerge").onclick = function(){ scene.mergeSelection(); };
+    $("bUnmerge").onclick = function(){ scene.unmergeLast(); };
+    $("bMergeNear").onclick = function(){ if (scene.state.selected !== null) scene.mergeNear(scene.state.selected, 30); };
+    $("bMergeCell").onclick = function(){
+      if (scene.state.selected !== null) scene.mergeCell(Math.floor(scene.state.selected / scene.state.perCell), 30);
+    };
+
+    $("density").onchange = function(e){ scene.setDensity(+e.target.value); };
+    $("maxDepth").oninput = function(e){ scene.setMaxDepth(+e.target.value); $("depthOut").textContent = e.target.value; };
+    $("moveSpeed").oninput = function(e){ scene.setMoveSpeed(+e.target.value); $("speedOut").textContent = e.target.value; };
+    $("anchorPull").oninput = function(e){ scene.setAnchorPull(+e.target.value / 100); $("anchorOut").textContent = e.target.value + "%"; };
+    $("vacuum").oninput = function(e){ scene.setVacuum(+e.target.value / 100); $("vacOut").textContent = e.target.value; };
+    $("bReset").onclick = function(){ scene.resetRest(); };
+    $("bCam").onclick = function(){ scene.resetCamera(); };
+    $("bKeySave").onclick = function(){ if ($("keyIn").value) scene.saveKey($("keyIn").value); };
+    $("bKeyLoad").onclick = function(){ if ($("keyIn").value) scene.loadKey($("keyIn").value); };
+
+    scene.on("select", function(d){
+      $("selOut").textContent = d.index === undefined ? "none" : d.index;
+      $("multiOut").textContent = scene.state.multi.size;
+    });
+    scene.on("merge", function(d){ $("selOut").textContent = d.index; });
+  }
+
+  function boot(){
+    CoolCore.bridge();
+    /* two frames: let the shell paint before shader link and first draw */
+    requestAnimationFrame(function(){
+      requestAnimationFrame(function(){
+        scene = CoolCore.createInstance(stage, { density: 14, autostart: false });
+        window.scene = scene;
+        wire();
+        scene.start("boot");
+      });
+    });
+  }
+
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,186 @@
+# Cool Power Core — Agent Brief
+
+Version: 12.0.0
+Format: single self-contained HTML document, no build step, no dependencies
+Repo context: github.com/zettabyte8/Cool-power-core-Claudia-web-interface
+
+## 1. What this is
+
+A WebGL2 instanced dot-field renderer. A cubic lattice of points, each with its own
+behaviour, reaction, perspective, size, and material, animated almost entirely in the
+vertex shader. It has a lifecycle state machine, per-dot and per-scene serialization,
+merge composition, and a postMessage bridge.
+
+It is a **visual subsystem**, not a game engine. It draws dots and knows nothing about
+entities, collision, audio, or input mapping beyond orbit and pick.
+
+## 2. Architecture
+
+| Region | Contents | DOM dependency |
+|---|---|---|
+| `<head>` style | shell CSS | none |
+| `<head>` text blocks | six GLSL sources | none |
+| `<head>` script | engine factory, `window.CoolCore` | none until `createInstance` |
+| `<body>` markup | stage, label, hud, panel | — |
+| `<body>` script | boot, panel wiring | all of it |
+
+`createInstance(container, opts)` is the only entry point. One instance per container.
+`CoolCore.bridge()` installs the postMessage command listener; call it before mounting.
+
+Do not move the factory below the markup. The two-frame deferral before mount is
+deliberate: shader link and the first atlas upload are the expensive part of startup and
+must not land on the parse path.
+
+## 3. Data model
+
+Instance buffer stride is 28 floats. Nothing outside the shader and the API should
+assume a different layout.
+
+| Offset | Field | Notes |
+|---|---|---|
+| 0-2 | position | written by physics |
+| 3-5 | colour rgb | 0-1 |
+| 6 | size | absolute px basis, clamped 0.2-24 |
+| 7 | opacity | 0-1 |
+| 8 | atlas slot | -1 for none, 0-15 |
+| 9-12 | behaviour, amp, speed, phase | behaviour 0-5 |
+| 13-14 | reaction, ramp | reaction 0-4 |
+| 15 | perspective strength | 0-4 |
+| 16-17 | NDC vanishing shift | xy |
+| 18-20 | weight, density, magnetism | |
+| 21-23 | reflectivity, elasticity, vacuum multiplier | |
+| 24-26 | started, running, visible | gate flags |
+| 27 | unused | reserve |
+
+Parallel arrays: `rest`, `vel`, `anchor` (3 each), `vac` (3, scratch), `nb` (6 ints,
+lattice neighbours).
+
+`anchor` is written once at build and never touched by physics. It is the only path home.
+
+## 4. Lifecycle contract
+
+States: `idle → running → paused → stopped`.
+
+- `start()` sets every visible dot started and running.
+- `stop()` clears running but keeps started, so dots stay lit and frozen.
+- `pause()` freezes the global clock, leaving per-dot flags intact.
+- Physics skips non-running dots and zeroes their velocity.
+- Behaviour time reads `uRunClock`, which only advances while globally running, and every
+  offset is multiplied by the dot's own running flag. A stopped dot holds its exact offset.
+
+Events: `life`, `start`, `stop`, `pause`, `resume`, `dotstart`, `dotstop`, `save`,
+`load`, `select`, `react`, `reactleave`, `merge`, `unmerge`, `schedule`, `schedulestart`.
+
+## 5. Serialization
+
+`coolcore.matrix` v16 for scenes, `coolcore.history` v3 for trails.
+
+Rules:
+1. Never write a version lower than the current one.
+2. Bump `MATRIX_VERSION` on any change to the dot record shape.
+3. `restore` refuses a scene newer than the build. Keep that check.
+4. localStorage writes are chunked at 500 dots (`KEY_CHUNK`); keep the `.meta` / `.cN`
+   pairing or quota will fail at 20³.
+5. Files use a single JSON object; chunking is a storage concern only.
+
+## 6. What works
+
+- Instanced rendering at 12 attributes, one draw call for the field
+- All per-dot animation on the GPU, near-zero per-frame CPU for motion
+- Dirty-span uploads instead of whole-buffer
+- Allocation-free picking with depth reject
+- Merge with weighted centroid, summed mass, group ids, one-level undo
+- Uniform-grid radius index (`near`) for neighbour queries
+- Chunked save/load with slot and key namespaces
+- Deterministic mode (`setDeterministic`, `setSeed`)
+
+## 7. What is still needed for Horizons Unbound
+
+Ordered by blocker severity. None of this exists yet.
+
+1. **Gameplay state slots.** A parallel array of {tag, hp, team, cooldown, owner} indexed
+   like `inst`. Merge must combine them; save must carry them.
+2. **Entity pool separate from the lattice.** The grid is a field. Real units need their
+   own transform source writing into `setAttr`, or they need a second instance buffer.
+3. **Recursive merge graph.** `lastMerge` is one level. A game needs a child list per dot
+   so a merged unit decomposes recursively, and a merge cost/limit rule.
+4. **Audio.** No audio path at all. `react` and `merge` are the natural hook points.
+5. **Touch and gamepad.** Single pointer only, no pinch, no pad, no rebinding.
+6. **Frustum culling of dots.** Currently only the wire pass is distance-culled; every dot
+   is submitted every frame.
+7. **Deterministic replay verification.** `setDeterministic` pins the tick but there is no
+   seed log or checksum to detect divergence.
+8. **Scene streaming.** No partial load; `restore` rebuilds the whole lattice.
+9. **Batched attribute paint.** `setAttr` is one dot at a time; `paintSize` is the only
+   range call. Painting 8,000 dots through the API is 8,000 uploads.
+10. **Hit/overlap feedback.** Picking returns an index; there is no radius query exposed
+    to gameplay for splash or area effects beyond `near`.
+
+## 8. Which code is a good generic base
+
+Reusable as-is in any other dot or particle project:
+
+- The instanced draw path, VAO setup, and stride layout
+- The vertex shader's behaviour and reaction blocks
+- The lifecycle state machine and its gate wiring
+- `chooseTick` adaptive decoupling
+- The dirty-span upload and `flushDot`
+- `pick` and `rayFromClick`
+- The uniform-grid `near` query
+- The chunked storage layer
+- The postMessage bridge and event emitter
+
+Game-specific, expect to replace:
+
+- The cubic lattice build and `nb` neighbour table
+- The rest-migration and vacuum physics
+- `mergeDots` weighting rules
+- The whole panel
+
+## 9. Performance envelope
+
+Measured shape at 20³ (8,000 dots, 112 B stride):
+
+| Cost | Value |
+|---|---|
+| Instance buffer | 875 KB |
+| Parallel arrays | 96 KB each |
+| Wire vertices | 22,800 |
+| Draw calls | 2 |
+| Full-span upload | 875 KB per tick, ~52 MB/s at 60 Hz |
+| Dirty-span upload, idle field | under 50 KB per tick |
+| Pick, 8,000 dots | ~0.9 ms, no allocation |
+
+Estimated sustained frame rate, 1080p, vsync-capped:
+
+| Configuration | Desktop discrete | Desktop iGPU | Mid mobile |
+|---|---|---|---|
+| 10³, defaults | 60 | 60 | 60 |
+| 14³, defaults | 60 | 60 | 55-60 |
+| 20³, wire on | 60 | 50-60 | 30-40 |
+| 20³, wire off, vacuum + migrate on | 60 | 45-55 | 22-32 |
+| 20³, 4 concurrent instances | 45-60 | 30-40 | 15-22 |
+| 20³, 2× DPR, wire on | 35-50 | 20-30 | 10-16 |
+
+The ceiling is not fill rate, it is the physics loop plus upload. Above 8,000 live dots the
+grid stops being the right structure and you want a second buffer with gameplay units
+only. 60 fps at 8,000 is comfortable on discrete; treat 3,000 as the mobile target.
+
+## 10. Conventions
+
+- One document, no build step, no imports.
+- Bump the version string in the title, the `api.version`, and the module return together.
+- Bump `MATRIX_VERSION` on any dot-record change.
+- Keep the head/body split; do not move GL init onto the parse path.
+- Every new API method is mirrored on the bridge automatically; no registration needed.
+- Never clamp rest migration. `resetRest` is the only path home.
+- `anchor` is immutable. Do not write it outside `buildScene` and `restore`.
+
+## 11. Known sharp edges
+
+- Transparent dots with `depthMask(false)` accumulate glow but do not sort, so very dense
+  clusters can read as a wash. That is the intended trade for correct overlaps.
+- `mergeCell` with `perCell === 1` needs an explicit radius or it merges nothing.
+- Restoring a scene with more dots than the current density allows truncates silently.
+- `state.group` grows without bound across repeated merges; clear it on rebuild only.
+- localStorage chunking still fails past roughly 12,000 dots with images inline.P

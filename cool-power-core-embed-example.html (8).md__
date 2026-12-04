@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CoolCore embed example</title>
+<style>
+  html,body{margin:0;height:100%;background:#07090d;color:#cfe6f5;
+    font:12px/1.5 ui-monospace,Menlo,monospace}
+  #bar{display:flex;gap:6px;padding:8px;border-bottom:1px solid #14313f;background:#040a10;
+    flex-wrap:wrap;align-items:center}
+  button{background:#0b1a24;border:1px solid #1d4256;color:#bfe9ff;border-radius:4px;
+    padding:5px 10px;font:inherit;cursor:pointer}
+  button:hover{background:#12303f}
+  input{background:#0b1a24;border:1px solid #1d4256;color:#bfe9ff;border-radius:4px;
+    padding:5px 8px;font:inherit;width:120px}
+  .sep{width:1px;height:20px;background:#14313f}
+  #log{padding:6px 10px;color:#5c8ba3;font-size:11px;height:20px;overflow:hidden}
+  #frame{width:100%;height:calc(100% - 76px);border:0;display:block}
+</style>
+</head>
+<body>
+<div id="bar">
+  <button data-cmd="start">start()</button>
+  <button data-cmd="pause">pause()</button>
+  <button data-cmd="stop">stop()</button>
+  <span class="sep"></span>
+  <button data-cmd="startDot" data-arg="120">startDot(120)</button>
+  <button data-cmd="stopDot" data-arg="120">stopDot(120)</button>
+  <button data-cmd="setSizeRatio" data-args="120,2">size x2</button>
+  <span class="sep"></span>
+  <button data-cmd="mergeNear" data-args="120,30">mergeNear(120,30)</button>
+  <button data-cmd="mergeCell" data-args="120,30">mergeCell(120,30)</button>
+  <button data-cmd="unmergeLast">unmerge</button>
+  <span class="sep"></span>
+  <button data-cmd="scheduleStart" data-json='{"delay":30,"order":"radial","perTick":2}'>stagger start</button>
+  <button data-cmd="cancelSchedule">cancel</button>
+  <span class="sep"></span>
+  <button data-cmd="setDeterministic" data-args="true">deterministic</button>
+  <button data-cmd="setSeed" data-args="1234">seed 1234</button>
+  <span class="sep"></span>
+  <input id="keyName" placeholder="key name" value="horizons">
+  <button id="keySave">saveKey</button>
+  <button id="keyLoad">loadKey</button>
+  <span class="sep"></span>
+  <button id="save">download</button>
+  <button id="load">load file</button>
+  <input id="file" type="file" accept=".json" hidden>
+</div>
+<div id="log">ready</div>
+<iframe id="frame" src="cool-power-core-engine.html"></iframe>
+<script>
+var frame = document.getElementById("frame");
+var log = document.getElementById("log");
+var id = 0;
+
+function cmd(method, args){
+  frame.contentWindow.postMessage(
+    { type: "coolcore:cmd", id: ++id, method: method, args: args || [] }, "*");
+  log.textContent = method + "() sent";
+}
+
+var buttons = document.querySelectorAll("button[data-cmd]");
+for (var i = 0; i < buttons.length; i++){
+  (function(b){
+    b.onclick = function(){
+      if (b.dataset.json) return cmd(b.dataset.cmd, [JSON.parse(b.dataset.json)]);
+      if (b.dataset.args){
+        var parts = b.dataset.args.split(",").map(function(s){
+          var t = s.trim();
+          return t === "true" ? true : t === "false" ? false : (isNaN(+t) ? t : +t);
+        });
+        return cmd(b.dataset.cmd, parts);
+      }
+      cmd(b.dataset.cmd);
+    };
+  })(buttons[i]);
+}
+
+addEventListener("message", function(e){
+  var d = e.data || {};
+  if (d.type === "coolcore:event"){
+    var detail = d.detail || {};
+    log.textContent = "event " + d.name +
+      (detail.index !== undefined ? " #" + detail.index : "") +
+      (detail.total !== undefined ? " " + detail.done + "/" + detail.total : "");
+  }
+  if (d.type === "coolcore:reply"){
+    if (d.error) log.textContent = "error " + d.error;
+    else if (d.result && typeof d.result === "object")
+      log.textContent = "ok object" + (d.result.index !== undefined ? " #" + d.result.index : "");
+    else log.textContent = "ok " + String(d.result);
+  }
+});
+
+document.getElementById("keySave").onclick = function(){
+  cmd("saveKey", [document.getElementById("keyName").value]);
+};
+document.getElementById("keyLoad").onclick = function(){
+  cmd("loadKey", [document.getElementById("keyName").value]);
+};
+document.getElementById("save").onclick = function(){ cmd("downloadState", ["scene.json"]); };
+document.getElementById("load").onclick = function(){ document.getElementById("file").click(); };
+document.getElementById("file").onchange = function(e){
+  var f = e.target.files[0];
+  if (!f) return;
+  var r = new FileReader();
+  r.onload = function(ev){ cmd("loadState", [ev.target.result]); };
+  r.readAsText(f);
+  e.target.value = "";
+};
+</script>
+</body>
+</html>

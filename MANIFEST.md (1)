@@ -1,0 +1,16 @@
+# Horizons Unbound — build manifest
+
+Shell: index.html
+Core: coolcore-core.js
+Components:
+  coolcore-field.js        render
+  coolcore-input-touch.js  pre
+  coolcore-audio.js        post
+  coolcore-ai.js           sim
+  coolcore-ui.js           overlay
+Backup: horizons-unbound.backup.html (known good, single file)
+Engine to integrate: cool-power-core-engine.html (WebGL field)
+Docs: agent-brief.md
+
+Rules: .js for code files. Never deliver a hub. One file per save.
+
