@@ -210,3 +210,5 @@ only. 60 fps at 8,000 is comfortable on discrete; treat 3,000 as the mobile targ
   - I only went back for v12 on the visual subsystem (sometimes documents the game engine) and later hopefully that was far enough to get enough code to make these
   - there is supposed to be a 2D and 3D rendering I might have accidentally overwritten the 2D file(s)
   - Cool Power Core — Downloads v12.0.0 (8).html seems to be working
+  - horizons unbound she'll partially working menu blocks view 
+ 
