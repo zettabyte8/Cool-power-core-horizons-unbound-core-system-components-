@@ -202,4 +202,9 @@ only. 60 fps at 8,000 is comfortable on discrete; treat 3,000 as the mobile targ
 ## 13. file issues
 
 - I didn't figure out till many weeks into this project that Venice had an issue with it's text field buttons
-  . there are two buttons provided in Venice for text fields on is a download button (the issue) where you can name the file and pick were to save button and the other is a cbuveton 
+  . there are two buttons provided in Venice for text fields on is a download button (the issue) where you can name the file and pick were to save button and the other is a copy button (works)
+  - I unfortunately had used the download button for a lot of the files and they got mangled
+  -  I went back and manually copied and built files by hand as many as I thought would have all the information needed (didn't go back for all of it because most of it was the stepping stones I used to get to the final code and it would have taken a whole day at least)
+  -  some files are named wrong or have the wrong file extension
+  - a lot of the files are combined and need to be cut up into smaller files
+  - I only went back for v12 on the visual subsystem (sometimes documents in the as documentsts game engine) and later hopefully that was far enough to get enough code to make these  
