@@ -198,3 +198,8 @@ only. 60 fps at 8,000 is comfortable on discrete; treat 3,000 as the mobile targ
 - state.group grows across repeated merges and is only cleared on rebuild.
 - localStorage chunking still fails past roughly 12,000 dots with images inline.
 - The atlas holds 16 slots at 256 px; image-heavy scenes recycle slots and drop users.
+
+## 13. file issues
+
+- I didn't figure out till many weeks into this project that Venice had an issue with it's text field buttons
+  . there are two buttons provided in Venice for text fields on is a download button (the issue) where you can name the file and pick were to save button and the other is a cbuveton 
