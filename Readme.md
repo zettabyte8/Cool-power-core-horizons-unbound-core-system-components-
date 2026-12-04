@@ -1,4 +1,4 @@
-andneneneneol Power Core — Agent Brief
+Cool Power Core — Agent Brief
 
 Version: 12.0.0
 Format: single self-contained HTML document, no build step, no dependencies
