@@ -1,4 +1,4 @@
-# Cool Power Core — Agent Brief
+andneneneneol Power Core — Agent Brief
 
 Version: 12.0.0
 Format: single self-contained HTML document, no build step, no dependencies
@@ -207,4 +207,4 @@ only. 60 fps at 8,000 is comfortable on discrete; treat 3,000 as the mobile targ
   -  I went back and manually copied and built files by hand as many as I thought would have all the information needed (didn't go back for all of it because most of it was the stepping stones I used to get to the final code and it would have taken a whole day at least)
   -  some files are named wrong or have the wrong file extension
   - a lot of the files are combined and need to be cut up into smaller files
-  - I only went back for v12 on the visual subsystem (sometimes documents in the the document as gagamegame engine) and later hopefully that was far enough to get enough code to make these  
+  - I only went back for v12 on the visual subsystem (sometimes documents the game engine) and later hopefully that was far enough to get enough code to make these  
